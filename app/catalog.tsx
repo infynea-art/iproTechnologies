@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import type { CategoryId, Product } from "@/lib/products";
 
 type CatalogProps = {
@@ -131,6 +132,21 @@ function searchCriteria(data: FormData, categories: CatalogProps["categories"]) 
 }
 
 export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
+  const searchForm = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    function resetOnNavigation(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!(event.target instanceof Element) || !event.target.closest("a[data-reset-search]")) return;
+
+      // Restore the full catalogue before the browser scrolls to the anchor.
+      flushSync(() => searchForm.current?.reset());
+    }
+
+    document.addEventListener("click", resetOnNavigation);
+    return () => document.removeEventListener("click", resetOnNavigation);
+  }, []);
+
   const [category, setCategory] = useState("");
   const [brand, setBrand] = useState("");
   const [submitted, setSubmitted] = useState<FormData>();
@@ -171,6 +187,7 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
   return (
     <>
       <form
+        ref={searchForm}
         className="catalogue-tools catalogue-search"
         role="search"
         aria-label="Product catalogue"
@@ -267,7 +284,7 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
         <p role="status">{matches.length} {matches.length === 1 ? "listing" : "listings"}{submitted ? " match your search" : " in the catalogue"}</p>
       </div>
       <nav className="catalogue-nav" aria-label="Jump to product category">
-        {categories.map(({ id, name }) => <a href={`#${id}`} key={id}>{name}</a>)}
+        {categories.map(({ id, name }) => <a href={`#${id}`} key={id} data-reset-search>{name}</a>)}
       </nav>
 
       {suggestion ? (

@@ -29,7 +29,7 @@ const questions = [
 
 function StoreLink({ className }: { className: string }) {
   return (
-    <a className={className} href="#contact">
+    <a className={className} href="#contact" data-reset-search>
       Contact the store <span aria-hidden="true">↗</span>
     </a>
   );
@@ -46,15 +46,15 @@ export default function HomePage() {
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="site-header">
         <div className="content-width header-inner">
-          <a className="brand" href="#home">
+          <a className="brand" href="#home" data-reset-search>
             <span className="brand-mark" aria-hidden="true">iP</span>
             iPro Technologies
           </a>
           <nav className="primary-nav" aria-label="Main navigation">
-            <a href="#categories">Categories</a>
-            <a href="#catalogue">Catalogue</a>
-            <a href="#buying-guide">Buying guide</a>
-            <a href="#contact">Contact</a>
+            <a href="#categories" data-reset-search>Categories</a>
+            <a href="#catalogue" data-reset-search>Catalogue</a>
+            <a href="#buying-guide" data-reset-search>Buying guide</a>
+            <a href="#contact" data-reset-search>Contact</a>
           </nav>
           <StoreLink className="button button-outline header-contact" />
         </div>
@@ -68,8 +68,8 @@ export default function HomePage() {
               <h1 id="hero-title">Used laptops &amp; more</h1>
               <p className="hero-copy">Compare prices, condition and specs for quality-tested used laptops, desktops, monitors and accessories before you enquire.</p>
               <div className="actions">
-                <a className="button button-primary" href="#catalogue">Browse catalogue <span aria-hidden="true">↓</span></a>
-                <a className="button button-outline" href="#buying-guide">Read the buying guide</a>
+                <a className="button button-primary" href="#catalogue" data-reset-search>Browse catalogue <span aria-hidden="true">↓</span></a>
+                <a className="button button-outline" href="#buying-guide" data-reset-search>Read the buying guide</a>
               </div>
             </div>
             <div className="hero-art" aria-hidden="true">
@@ -85,7 +85,7 @@ export default function HomePage() {
           <h2 id="categories-title">Browse by category</h2>
           <div className="category-grid">
             {categories.map((category) => (
-              <a className="category-card" key={category.id} href={`#${category.id}`}>
+              <a className="category-card" key={category.id} href={`#${category.id}`} data-reset-search>
                 <span className="category-icon"><CategoryIcon category={category.id} /></span>
                 <span className="category-name">{category.name}<span aria-hidden="true">↗</span></span>
                 <span className="muted">{category.description}</span>
@@ -121,7 +121,7 @@ export default function HomePage() {
       <footer className="footer" id="contact">
         <div className="content-width footer-inner">
           <div>
-            <a className="brand" href="#home"><span className="brand-mark" aria-hidden="true">iP</span>iPro Technologies</a>
+            <a className="brand" href="#home" data-reset-search><span className="brand-mark" aria-hidden="true">iP</span>iPro Technologies</a>
             <p className="section-copy">Used laptops and business equipment in Bangalore, Karnataka.</p>
           </div>
           <div>
