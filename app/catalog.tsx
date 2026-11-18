@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import type { CategoryId, Product } from "@/lib/products";
 
 type CatalogProps = {
@@ -78,20 +78,90 @@ function compareValues(left: SortValue, right: SortValue, descending: boolean) {
   return descending ? -comparison : comparison;
 }
 
+const preferenceFields = ["brand", "model", "series", "ram", "ssd", "screen", "touch", "backlight", "generation"] as const;
+type PreferenceField = (typeof preferenceFields)[number];
+
+function preferenceLabel(field: PreferenceField, value: string) {
+  if (field === "ram" || field === "ssd") return `${value} GB`;
+  if (field === "screen") return `${value} in`;
+  if (field === "touch" || field === "backlight") return value === "1" ? "Yes" : "No";
+  return value;
+}
+
+type Criterion = {
+  label: string;
+  weight: number;
+  test: (product: Product) => boolean;
+};
+
+function searchCriteria(data: FormData, categories: CatalogProps["categories"]) {
+  const criteria: Criterion[] = [];
+  const query = String(data.get("query") ?? "").trim().toLowerCase();
+  const terms = [...new Set(query.split(/\s+/).filter(Boolean))];
+  const searchable = (product: Product) => [
+    categories.find(({ id }) => id === product.category)?.name,
+    product.brand, product.model, product.condition,
+    ...product.details.flatMap(({ label, value }) => [`${label} ${value}`, displayValue(value)]),
+  ].join(" ").toLowerCase();
+
+  if (terms.length) {
+    criteria.push({ label: "search keywords", weight: terms.length * 3, test: (product) => terms.every((term) => searchable(product).includes(term)) });
+  }
+
+  for (const field of preferenceFields) {
+    const value = data.get(field);
+    if (!value) continue;
+    criteria.push({
+      label: `${sortFields[field].label} · ${preferenceLabel(field, String(value))}`,
+      weight: field === "model" ? 5 : field === "brand" || field === "series" ? 3 : 2,
+      test: (product) => String(sortFields[field].value(product)) === value,
+    });
+  }
+
+  const budget = Number(data.get("budget"));
+  const quantity = Number(data.get("minimum-stock"));
+  if (budget > 0) {
+    criteria.push({ label: `budget up to ₹${budget.toLocaleString("en-IN")}`, weight: 3, test: (product) => sortFields.price.value(product) <= budget });
+  }
+  if (quantity > 0) {
+    criteria.push({ label: `at least ${quantity} in stock`, weight: 2, test: (product) => product.qty >= quantity });
+  }
+
+  return { criteria, terms, searchable, budget };
+}
+
 export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
-  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const [brand, setBrand] = useState("");
+  const [submitted, setSubmitted] = useState<FormData>();
   const [sort, setSort] = useState<SortField | "listed">("listed");
   const [direction, setDirection] = useState("ascending");
-  const terms = query.trim().toLowerCase().split(/\s+/);
-  const matches = products.filter((product) => {
-    const categoryName = categories.find(({ id }) => id === product.category)?.name;
-    const searchable = [
-      categoryName, product.brand, product.model, product.condition,
-      ...product.details.flatMap(({ label, value }) => [`${label} ${value}`, `${label} ${displayValue(value)}`]),
-    ].join(" ").toLowerCase();
+  const categoryProducts = products.filter((product) => !category || product.category === category);
+  const searchedCategory = submitted?.get("category");
+  const pool = products.filter((product) => !searchedCategory || product.category === searchedCategory);
+  const { criteria, terms, searchable, budget } = searchCriteria(submitted ?? new FormData(), categories);
+  const matches = pool.filter((product) => criteria.every((criterion) => criterion.test(product)));
 
-    return terms.every((term) => searchable.includes(term));
-  });
+  const suggestion = matches.length === 0
+    ? pool
+        .filter((product) => product.qty > 0)
+        .map((product) => {
+          const met = criteria.filter((criterion) => criterion.test(product));
+          const missed = criteria.filter((criterion) => !met.includes(criterion));
+          const partialKeywords = missed.some(({ label }) => label === "search keywords")
+            ? terms.filter((term) => searchable(product).includes(term))
+            : [];
+          const score = met.reduce((total, criterion) => total + criterion.weight, 0) + partialKeywords.length * 3;
+          return { product, met, missed, partialKeywords, score };
+        })
+        .filter(({ score }) => score > 0 || searchedCategory || (budget > 0 && criteria.length === 1))
+        .sort((a, b) => b.score - a.score || sortFields.price.value(a.product) - sortFields.price.value(b.product))[0]
+    : undefined;
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitted(new FormData(event.currentTarget));
+  }
 
   if (sort !== "listed") {
     const getValue = sortFields[sort].value;
@@ -100,11 +170,76 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
 
   return (
     <>
-      <div className="catalogue-tools" role="search" aria-label="Product catalogue">
+      <form
+        className="catalogue-tools catalogue-search"
+        role="search"
+        aria-label="Product catalogue"
+        onSubmit={submitSearch}
+        onReset={() => {
+          setCategory("");
+          setBrand("");
+          setSubmitted(undefined);
+        }}
+      >
         <label className="search-field">
-          Search products
-          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try ThinkPad, 16 GB or HDMI" />
+          Keywords
+          <input name="query" type="search" placeholder="Try ThinkPad, 16 GB or HDMI" />
         </label>
+        <label>
+          Category
+          <select name="category" value={category} onChange={(event) => {
+            setCategory(event.target.value);
+            setBrand("");
+          }}>
+            <option value="">All categories</option>
+            {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        {preferenceFields.map((field) => {
+          const choices = field === "model" && brand
+            ? categoryProducts.filter((product) => product.brand === brand)
+            : categoryProducts;
+          const values = [...new Set(choices.map((product) => sortFields[field].value(product)).filter((value) => value !== undefined))]
+            .sort((a, b) => compareValues(a, b, false));
+          const options = (
+            <>
+              <option value="">{values.length ? "Any" : "Data unavailable"}</option>
+              {values.map((value) => (
+                <option key={value} value={value}>{preferenceLabel(field, String(value))}</option>
+              ))}
+            </>
+          );
+
+          return (
+            <label key={field}>
+              {sortFields[field].label}
+              {field === "brand" ? (
+                <select name={field} value={brand} onChange={(event) => setBrand(event.target.value)}>
+                  {options}
+                </select>
+              ) : (
+                <select key={field === "model" ? `${category}:${brand}` : category} name={field} disabled={!values.length}>
+                  {options}
+                </select>
+              )}
+            </label>
+          );
+        })}
+        <label>
+          Maximum price (₹)
+          <input name="budget" type="number" min="1" placeholder="e.g. 35000" />
+        </label>
+        <label>
+          Minimum stock
+          <input name="minimum-stock" type="number" min="1" placeholder="e.g. 2" />
+        </label>
+        <div className="search-actions">
+          <button type="submit" className="button button-primary">Search products</button>
+          <button type="reset" className="button button-outline">Reset search</button>
+        </div>
+      </form>
+
+      <div className="catalogue-tools catalogue-sort">
         <label>
           Sort within each category
           <select value={sort} onChange={(event) => setSort(event.target.value as SortField | "listed")}>
@@ -129,27 +264,39 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
         </label>
       </div>
       <div className="results-bar">
-        <p role="status">{matches.length} {matches.length === 1 ? "listing" : "listings"}{query.trim() ? " match your search" : " in the catalogue"}</p>
-        {query && <button type="button" className="text-button" onClick={() => setQuery("")}>Clear search</button>}
+        <p role="status">{matches.length} {matches.length === 1 ? "listing" : "listings"}{submitted ? " match your search" : " in the catalogue"}</p>
       </div>
       <nav className="catalogue-nav" aria-label="Jump to product category">
         {categories.map(({ id, name }) => <a href={`#${id}`} key={id}>{name}</a>)}
       </nav>
 
-      {matches.length === 0 && <p className="empty-results">Try a brand, model name or a shorter search.</p>}
+      {suggestion ? (
+        <aside className="search-suggestion" aria-labelledby="suggestion-title">
+          <h3 id="suggestion-title">Closest available match</h3>
+          <p>Consider the <strong>{suggestion.product.brand} {suggestion.product.model}</strong> at {suggestion.product.price}.</p>
+          {suggestion.met.length > 0 && <p>Matches {suggestion.met.map(({ label }) => label).join(", ")}.</p>}
+          {suggestion.partialKeywords.length > 0 && <p>Matches some keywords ({suggestion.partialKeywords.join(", ")}).</p>}
+          {suggestion.missed.length > 0 && <p>Differs on {suggestion.missed.map(({ label }) => label).join(", ")}.</p>}
+          <a className="button button-primary" href={`#${suggestion.product.id}`}>View this model</a>
+        </aside>
+      ) : matches.length === 0 && (
+        <p className="empty-results">No similar listing found. Try fewer preferences or reset your search.</p>
+      )}
 
       {categories.map(({ id, name }) => {
         const items = matches.filter((product) => product.category === id);
+        const suggestedProduct = suggestion?.product.category === id ? suggestion.product : undefined;
+        const visibleItems = suggestedProduct ? [suggestedProduct] : items;
 
         return (
           <section className="product-group" key={id} id={id} aria-labelledby={`${id}-title`}>
             <div className="group-heading">
               <h3 id={`${id}-title`}>{name}</h3>
-              <span>{items.length} {items.length === 1 ? "listing" : "listings"}</span>
+              <span>{suggestedProduct ? "Suggested listing" : `${items.length} ${items.length === 1 ? "listing" : "listings"}`}</span>
             </div>
-            {items.length > 0 ? (
+            {visibleItems.length > 0 ? (
               <div className="product-grid">
-                {items.map((product) => <ProductCard key={product.id} product={product} enquiryUrl={enquiryUrl} />)}
+                {visibleItems.map((product) => <ProductCard key={product.id} product={product} enquiryUrl={enquiryUrl} />)}
               </div>
             ) : <p className="muted">No matching {name.toLowerCase()}.</p>}
           </section>

@@ -131,11 +131,9 @@ h2 { font-size: clamp(1.65rem, 3.2vw, 2.35rem); font-weight: 690; letter-spacing
 .catalogue { background: var(--soft); border-block: 1px solid var(--line); }
 .catalogue-tools { display: flex; flex-wrap: wrap; gap: .85rem; margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--line); border-radius: .85rem; background: white; }
 .catalogue-tools label { display: grid; gap: .35rem; font-size: .88rem; font-weight: 650; min-width: 0; }
-.catalogue-tools .search-field { flex: 1 1 17rem; }
 .catalogue-tools input, .catalogue-tools select { width: 100%; min-height: 2.75rem; padding: .6rem .8rem; border: 1px solid #adbed2; border-radius: .45rem; background: #fff; font-size: .95rem; font-weight: 450; }
 .catalogue-tools input::placeholder { color: #586b85; }
 .results-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; min-height: 2.6rem; font-size: .88rem; color: var(--muted); }
-.text-button { color: var(--blue); text-decoration: underline; cursor: pointer; }
 .catalogue-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
 .catalogue-nav a { border: 1px solid var(--line); border-radius: .5rem; padding: .45rem .7rem; background: white; color: var(--blue); font-size: .85rem; font-weight: 600; }
 .catalogue-nav a:hover { border-color: #9bb8eb; }
@@ -195,3 +193,27 @@ summary { cursor: pointer; }
   .product-grid { grid-template-columns: 1fr; }
   .catalogue-tools label { width: 100%; }
 }
+
+.catalogue-search {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.catalogue-search .search-field, .search-actions { grid-column: 1 / -1; }
+.search-actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+.catalogue-tools button { cursor: pointer; }
+.catalogue-tools select:disabled { background: var(--soft); color: var(--muted); }
+.catalogue-sort { margin-top: .75rem; }
+.search-suggestion {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid #adc7eb;
+  border-radius: .85rem;
+  background: #fff;
+}
+.search-suggestion h3 { font-size: 1.15rem; font-weight: 680; }
+.search-suggestion p { color: var(--muted); }
+.search-suggestion .button { margin-top: .35rem; }
+.product-card:target { outline: 2px solid var(--blue); outline-offset: 3px; }
