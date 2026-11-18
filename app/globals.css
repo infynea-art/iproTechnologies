@@ -273,7 +273,7 @@ body:has(.product-dialog[open]) { overflow: hidden; }
 .product-thumbnails button[aria-pressed="true"] { border-color: var(--blue); }
 .full-specs { padding: .75rem; border-radius: .5rem; background: var(--soft); }
 .product-configuration, .product-booking { display: grid; gap: .55rem; }
-.product-configuration { margin-bottom: 1.25rem; }
+.product-configuration { margin-top: 1.25rem; }
 .product-booking { margin-top: 1rem; }
 .product-configuration label { display: grid; gap: .3rem; font-weight: 600; }
 .product-configuration select { min-height: 2.75rem; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .4rem; }

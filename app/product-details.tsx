@@ -114,6 +114,8 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
         </section>
 
         <section aria-label="Specifications and options">
+          <h3>Specifications</h3>
+          {children}
           {hasConfiguration && (
             <section className="product-configuration" aria-labelledby={`configuration-${product.id}`}>
               <h3 id={`configuration-${product.id}`}>RAM and SSD options</h3>
@@ -146,8 +148,6 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
               </p>
             </section>
           )}
-          <h3>Specifications</h3>
-          {children}
         </section>
       </div>
 
