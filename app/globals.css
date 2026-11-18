@@ -18,7 +18,7 @@ body {
 :focus-visible { outline: 3px solid #3268cc; outline-offset: 4px; }
 [id] { scroll-margin-top: 8.5rem; }
 .content-width {
-  width: calc(100% - clamp(.5rem, 1.2vw, 1.5rem));
+  width: calc(100% - clamp(1rem, 1.8vw, 2.5rem));
   margin-inline: auto;
 }
 .muted, .section-copy { color: var(--muted); }
