@@ -115,6 +115,7 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
 
         <section aria-label="Specifications and options">
           <h3>Specifications</h3>
+          {product.summary && <p className="product-summary muted">{product.summary}</p>}
           {children}
           {hasConfiguration && (
             <section className="product-configuration" aria-labelledby={`configuration-${product.id}`}>

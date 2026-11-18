@@ -337,7 +337,7 @@ function ProductCard({ product, enquiryUrl, callUrl }: { product: Product; enqui
       <ProductCover product={product} />
       <div className="product-top">
         <p className="product-brand">{product.brand}</p>
-        {product.condition && <span className={`condition condition-${product.condition.toLowerCase()}`}>{product.condition} condition</span>}
+        {product.condition && <span className={`condition condition-${product.condition.toLowerCase().replaceAll(" ", "-")}`}>{product.condition} condition</span>}
       </div>
       <h4>{product.model}</h4>
       <dl className="specs">

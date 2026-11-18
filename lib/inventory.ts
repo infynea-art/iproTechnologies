@@ -1,0 +1,74 @@
+import "server-only";
+import { products, type Product } from "./products";
+import { staffDb, transact } from "./staff-db.mjs";
+
+export const locations = ["Warehouse", "Bangalore store", "Chennai store", "Other", "Unassigned"] as const;
+export type Location = (typeof locations)[number];
+export type Balances = Record<Location, number>;
+export const emptyBalances: Balances = { Warehouse: 0, "Bangalore store": 0, "Chennai store": 0, Other: 0, Unassigned: 0 };
+export const inventoryCategories = {
+  laptops: "Laptops", desktops: "Desktops", monitors: "Monitors", accessories: "Accessories and parts",
+} as const;
+
+export type Listing = { product: Product; balances: Balances; published: boolean; version: number };
+type InventoryRow = { id: string; product: string; balances: string; published: number; version: number };
+
+function seedInventory() {
+  const db = staffDb();
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'inventory-seeded'").get()) return;
+  transact(() => {
+    const result = db.prepare("INSERT OR IGNORE INTO settings (key) VALUES ('inventory-seeded')").run();
+    if (!result.changes) return;
+    const insert = db.prepare("INSERT INTO inventory (id, product, published, balances) VALUES (?, ?, 1, ?)");
+    for (const product of products) {
+      insert.run(product.id, JSON.stringify(product), JSON.stringify({ ...emptyBalances, Unassigned: product.qty }));
+    }
+  });
+}
+
+export function inventoryDb() {
+  seedInventory();
+  return staffDb();
+}
+
+function decode(row: InventoryRow): Listing {
+  const balances = JSON.parse(row.balances) as Balances;
+  const product = JSON.parse(row.product) as Product;
+  product.qty = Object.values(balances).reduce((sum, count) => sum + count, 0);
+  product.details = [
+    ...product.details.filter(({ label }) => label !== "Qty" && label !== "Offer price"),
+    { label: "Qty", value: String(product.qty) },
+    { label: "Offer price", value: product.price },
+  ];
+  return { product, balances, published: Boolean(row.published), version: row.version };
+}
+
+export function listInventory(publishedOnly = false) {
+  const db = inventoryDb();
+  const rows = (publishedOnly
+    ? db.prepare("SELECT * FROM inventory WHERE published = 1 ORDER BY rowid")
+    : db.prepare("SELECT * FROM inventory ORDER BY rowid")).all() as InventoryRow[];
+  return rows.map(decode);
+}
+
+export function getListing(id: string) {
+  const row = inventoryDb().prepare("SELECT * FROM inventory WHERE id = ?").get(id) as InventoryRow | undefined;
+  if (row) return decode(row);
+}
+
+export type Movement = {
+  id: number; recorded_at: number; quantity: number; source: string | null;
+  destination: string | null; reference: string; notes: string; email: string;
+  occurred_on: string | null; customer: string | null; phone: string | null;
+  sale_amount: number | null; payment_reference: string | null;
+};
+
+export function movementHistory(id: string) {
+  return inventoryDb().prepare(`
+    SELECT movements.id, recorded_at, quantity, source, destination, reference, notes, email,
+      occurred_on, customer, phone, sale_amount, payment_reference
+    FROM movements JOIN staff ON staff.id = staff_id
+    LEFT JOIN movement_details ON movement_id = movements.id
+    WHERE product_id = ? ORDER BY movements.id DESC
+  `).all(id) as Movement[];
+}

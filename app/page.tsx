@@ -1,6 +1,10 @@
 import Image from "next/image";
+import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { listInventory } from "@/lib/inventory";
 import { Catalog } from "./catalog";
-import { products, type CategoryId } from "@/lib/products";
+import type { CategoryId } from "@/lib/products";
 
 const categories: { id: CategoryId; name: string; description: string }[] = [
   { id: "laptops", name: "Laptops", description: "ThinkPad, Latitude, EliteBook and MacBook" },
@@ -42,6 +46,12 @@ function StoreLink({ className }: { className: string }) {
       Contact the store <span aria-hidden="true">↗</span>
     </a>
   );
+}
+
+async function LiveCatalogue({ enquiryUrl, callUrl }: { enquiryUrl?: string; callUrl?: string }) {
+  await connection();
+  const products = listInventory(true).map(({ product }) => product);
+  return <Catalog categories={categories} products={products} enquiryUrl={enquiryUrl} callUrl={callUrl} />;
 }
 
 export default function HomePage() {
@@ -106,7 +116,9 @@ export default function HomePage() {
           <div className="content-width">
             <h2 id="catalogue-title">Product catalogue</h2>
             <p className="section-copy">Compare configurations and listed prices. Check availability with the store before you visit.</p>
-            <Catalog categories={categories} products={products} enquiryUrl={enquiryUrl} callUrl={callUrl} />
+            <Suspense fallback={<p className="section-copy">Loading the catalogue…</p>}>
+              <LiveCatalogue enquiryUrl={enquiryUrl} callUrl={callUrl} />
+            </Suspense>
           </div>
         </section>
 
@@ -147,6 +159,10 @@ export default function HomePage() {
             )}
           </div>
         </div>
+        <nav className="content-width footer-staff" aria-label="Staff access">
+          <Link href="/admin">Admin login</Link>
+          <Link href="/developer">Developer login</Link>
+        </nav>
       </footer>
     </>
   );

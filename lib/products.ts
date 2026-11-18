@@ -2,7 +2,7 @@ import { productOptions, type ProductOptions } from "./product-options";
 
 export type CategoryId = "laptops" | "desktops" | "monitors" | "accessories";
 
-export type Condition = "Excellent" | "Good" | "Fair";
+export type Condition = "Excellent" | "Good" | "Fair" | "Service" | "Faulty" | "For Circle";
 
 export type ProductDetail = {
   label: string;
