@@ -56,9 +56,10 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
   const managesAdmins = canManageAdmins(staff);
   const accessView = managesAdmins && view === "access";
   const stockView = can("stock") && view === "stock";
+  const fullWidth = stockView && section === "all-details";
 
   return (
-    <div className="content-width staff-workspace">
+    <div className={`content-width staff-workspace${fullWidth ? " staff-workspace-full" : ""}`}>
       <div className="staff-title">
         <div><h1>Admin workspace</h1><p className="muted">{staff.email}</p></div>
         <form action={signOut}><button type="submit" className="button button-outline">Sign out</button></form>

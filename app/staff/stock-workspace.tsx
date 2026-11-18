@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { inventoryCategories, listUnits, locations, movementHistory, type InventoryUnit, type Listing, type Movement, type MovementProduct } from "@/lib/inventory";
+import { inventoryCategories, locations, movementHistory, type Listing, type Movement, type MovementProduct } from "@/lib/inventory";
 import { ActionForm, Submit } from "./action-form";
 import { stockFamily } from "@/lib/stock-family";
-import { moveStock, saveUnit } from "./actions";
+import { moveStock } from "./actions";
 import { MasterInventory, type MasterQuery } from "./master-inventory";
 import { StockFilters, TransactionFields } from "./stock-controls";
 
@@ -75,9 +75,8 @@ export function StockWorkspace({ items, brand, model, section, group, masterQuer
   const listings = selectedBrand && model ? catalog.get(selectedBrand)?.get(model) : undefined;
   const selectedModel = listings ? model ?? "" : "";
   const filtered = listings ?? (selectedBrand ? eligible.filter(({ product }) => product.brand === selectedBrand) : eligible);
-  const linked = activeSection === "all-details" && masterQuery.linked === "1";
-  const showMaster = activeSection === "all-details" && !linked;
-  const href = stockHref(activeSection, activeGroup === "all" ? undefined : activeGroup) + (linked ? "&linked=1" : "");
+  const showMaster = activeSection === "all-details";
+  const href = stockHref(activeSection, activeGroup === "all" ? undefined : activeGroup);
   const title = listings ? `${selectedBrand} ${selectedModel}` : undefined;
   const activeLabel = sections.find(([value]) => value === activeSection)?.[1];
 
@@ -94,7 +93,6 @@ export function StockWorkspace({ items, brand, model, section, group, masterQuer
             {groups.map(([value, label]) => <Link key={value} className={`button ${activeGroup === value ? "button-primary" : "button-outline"}`} aria-current={value === activeGroup ? "page" : undefined} href={stockHref(activeSection, value)}>{label}</Link>)}
           </nav>
         )}
-        {linked && <Link className="button button-outline" href={stockHref("all-details")}>Back to master inventory</Link>}
         {!showMaster && <StockFilters brands={brands} brand={selectedBrand} model={selectedModel} href={href} />}
         {activeSection === "in-out" && !listings && (
           <p className="muted">{!eligible.length ? "No listings in this group. Create a listing in Inventory first." : "Choose a brand and model to record a transaction."}</p>
@@ -119,7 +117,6 @@ export function StockWorkspace({ items, brand, model, section, group, masterQuer
         </section>
       )}
       {showMaster && <MasterInventory query={masterQuery} />}
-      {linked && <UnitRegister key={href + title} listings={filtered} selected={listings} brand={selectedBrand} model={selectedModel} token={masterQuery.token} />}
     </div>
   );
 }
@@ -248,94 +245,6 @@ function TransactionHistory({ listings }: { listings: Listing[] }) {
         <tbody>{history.map((entry) => <TransactionRow key={entry.id} entry={entry} fallback={byId.get(entry.product_id)} />)}</tbody>
       </table>
     </div>
-  );
-}
-
-function UnitRegister({ listings, selected, brand, model, token }: {
-  listings: Listing[]; selected?: Listing[]; brand: string; model: string; token?: string;
-}) {
-  const products = new Map(listings.map(({ product }) => [product.id, product]));
-  const query = typeof token === "string" ? token.trim().slice(0, 180) : "";
-  const units = listUnits([...products.keys()]).filter((unit) => `${unit.token} ${unit.serial}`.toLowerCase().includes(query.toLowerCase()));
-  const ids = selected?.map(({ product }) => product.id) ?? [];
-  return (
-    <section className="staff-card">
-      <h2>Token register</h2>
-      {!!ids.length ? (
-        <details open>
-          <summary>Assign a token to an existing unit</summary>
-          <ActionForm action={saveUnit.bind(null, ids, null)}>
-            <div className="staff-fields">
-              {ids.length > 1 && (
-                <label>Listing variant<select name="unit listing" required defaultValue="">
-                  <option value="">Choose a variant</option>
-                  {selected?.map(({ product }) => <option key={product.id} value={product.id}>{describeVariant(product)}</option>)}
-                </select></label>
-              )}
-              <label>Token number<input name="unit token" maxLength={100} required /></label>
-              <label>Location<select name="unit location" required defaultValue="">
-                <option value="">Choose a location</option>
-                {locations.map((location) => <option key={location}>{location}</option>)}
-              </select></label>
-            </div>
-            <UnitFields />
-            <Submit>Assign token</Submit>
-          </ActionForm>
-        </details>
-      ) : <p className="muted">Choose a brand and model to assign a token. Assignment uses existing stock at the selected location.</p>}
-      <h3>Tracked units</h3>
-      <form action="/admin" className="staff-search">
-        <input type="hidden" name="view" value="stock" />
-        <input type="hidden" name="section" value="all-details" />
-        <input type="hidden" name="linked" value="1" />
-        {brand && <input type="hidden" name="brand" value={brand} />}
-        {model && <input type="hidden" name="model" value={model} />}
-        <label>Find a token or serial number<input type="search" name="token" defaultValue={query} maxLength={180} /></label>
-        <button className="button button-outline" type="submit">Search</button>
-      </form>
-      {units.length ? (
-        <div className="staff-table-wrap" tabIndex={0} role="region" aria-label="Tracked units">
-          <table className="staff-transaction-table">
-            <thead><tr><th scope="col">Token</th><th scope="col">Model</th><th scope="col">Variant</th><th scope="col">Serial number</th><th scope="col">Location</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
-            <tbody>{units.map((unit) => {
-              const product = products.get(unit.product_id);
-              if (!product) return null;
-              return (
-                <tr key={unit.token}>
-                  <th scope="row">{unit.token}</th><td>{product.brand} {product.model}</td><td>{describeVariant(product)}</td><td>{unit.serial || "—"}</td><td>{unit.location ?? "—"}</td><td>{unit.status}</td>
-                  <td><details>
-                    <summary>View and edit</summary>
-                    <p>Current offer price <strong>{product.price}</strong></p>
-                    <dl className="specs">
-                      {product.details.filter(({ label }) => !["Brand", "Qty", "Offer price"].includes(label)).map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-                    </dl>
-                    <ActionForm action={saveUnit.bind(null, [unit.product_id], unit.token)}>
-                      <UnitFields unit={unit} />
-                      <Submit>Save unit details</Submit>
-                    </ActionForm>
-                  </details></td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-        </div>
-      ) : <p className="muted">No tracked units match this selection.</p>}
-    </section>
-  );
-}
-
-function UnitFields({ unit }: { unit?: InventoryUnit }) {
-  return (
-    <>
-      <div className="staff-fields">
-        <label>Serial number<input name="unit serial" maxLength={180} defaultValue={unit?.serial} /></label>
-        <label>Final price (₹)<input name="unit final price" type="number" min="0" max="10000000" defaultValue={unit?.final_price ?? undefined} /></label>
-        <label>Sale between<input name="sale between" maxLength={180} defaultValue={unit?.sale_between} /></label>
-        <label>Circle price (₹)<input name="circle price" type="number" min="0" max="10000000" defaultValue={unit?.circle_price ?? undefined} /></label>
-        <label>Circle final price (₹)<input name="circle final price" type="number" min="0" max="10000000" defaultValue={unit?.circle_final_price ?? undefined} /></label>
-      </div>
-      <label>Remarks<textarea name="unit remarks" maxLength={1000} rows={2} defaultValue={unit?.remarks} /></label>
-    </>
   );
 }
 

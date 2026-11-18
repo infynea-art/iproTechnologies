@@ -13,8 +13,11 @@ type MasterRecord = ReturnType<typeof masterRecords>[number];
 export type MasterQuery = Partial<Record<FilterName, string | string[]>> & {
   masterPage?: string;
   token?: string;
-  linked?: string;
 };
+
+const mainColumns = ["Variant", "RAM", "SSD", "Graphics"] as const satisfies readonly SourceColumn[];
+const mainFields = new Set<SourceColumn>(["Token NO.", "Brand", "Series", "Model", ...mainColumns]);
+const detailColumns = sourceColumns.filter((column) => !mainFields.has(column));
 
 const commonColumns = new Set<SourceColumn>(["Brand", "Model", "RAM", "SSD", "Condition"]);
 const sourceFilters = sourceColumns.map((column, index) => ({
@@ -79,10 +82,7 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
 
   return (
     <section className="staff-card" id="master-register">
-      <div className="staff-title">
-        <h2>Master laptop inventory</h2>
-        <Link href={url({ linked: "1" })} className="button button-outline">Catalogue-linked token tools</Link>
-      </div>
+      <h2>Master laptop inventory</h2>
       <form action="/admin" className="staff-form master-filters" key={url({ token: term, ...selections })}>
         <input type="hidden" name="view" value="stock" />
         <input type="hidden" name="section" value="all-details" />
@@ -109,17 +109,20 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
       {matches.length > 0 && (
         <div className="staff-table-wrap" role="region" tabIndex={0} aria-label="Master laptop inventory">
           <table className="staff-transaction-table">
-            <thead><tr><th scope="col">Token</th><th scope="col">Brand / Model</th><th scope="col">RAM</th><th scope="col">SSD</th><th scope="col">Condition</th><th scope="col">Physical location</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
+            <thead>
+              <tr>
+                <th scope="col">Token</th>
+                <th scope="col">Brand / Model</th>
+                {mainColumns.map((column) => <th key={column} scope="col">{column}</th>)}
+                <th scope="col">Details</th>
+              </tr>
+            </thead>
             <tbody>{visible.rows.map((record) => (
               <tr key={record.token}>
                 <th scope="row">{record.token}</th>
                 <td>{[record.brand, record.fields?.Series, record.model].filter(Boolean).join(" ") || "—"}</td>
-                <td>{sourceValue(record, "RAM") || "—"}</td>
-                <td>{sourceValue(record, "SSD") || "—"}</td>
-                <td>{record.fields?.Condition || "—"}</td>
-                <td>{record.location || "—"}</td>
-                <td>{record.status || "—"}</td>
-                <td>{record.fields ? <OriginalFields fields={record.fields} /> : <details><summary>View details</summary><p>Serial number {record.serial || "—"}</p></details>}</td>
+                {mainColumns.map((column) => <td key={column}>{sourceValue(record, column) || "—"}</td>)}
+                <td><RecordDetails record={record} /></td>
               </tr>
             ))}</tbody>
           </table>
@@ -130,12 +133,15 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
   );
 }
 
-function OriginalFields({ fields }: { fields: SourceFields }) {
+function RecordDetails({ record }: { record: MasterRecord }) {
+  const details = detailColumns.map((column) => [column, sourceValue(record, column)] as const);
   return (
     <details>
-      <summary>View all 23 fields</summary>
+      <summary>View details</summary>
       <dl className="specs master-source-fields">
-        {sourceColumns.map((column) => <div key={column}><dt>{column}</dt><dd>{fields[column] || <span className="muted">Blank</span>}</dd></div>)}
+        <div><dt>Physical location</dt><dd>{record.location || "—"}</dd></div>
+        <div><dt>Status</dt><dd>{record.status || "—"}</dd></div>
+        {details.map(([column, value]) => <div key={column}><dt>{column}</dt><dd>{value || <span className="muted">Blank</span>}</dd></div>)}
       </dl>
     </details>
   );

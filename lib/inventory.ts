@@ -91,14 +91,6 @@ export type InventoryUnit = {
   remarks: string; final_price: number | null; sale_between: string; circle_price: number | null; circle_final_price: number | null;
 };
 
-export function listUnits(ids: string[]) {
-  if (!ids.length) return [];
-  return inventoryDb().prepare(`
-    SELECT * FROM inventory_units WHERE product_id IN (${ids.map(() => "?").join(", ")})
-    ORDER BY token COLLATE NOCASE
-  `).all(...ids) as InventoryUnit[];
-}
-
 export function productSnapshot(product: Product): MovementProduct {
   const { brand, model, price, condition, details } = product;
   return { brand, model, price, condition, details: details.filter(({ label }) => !["Brand", "Condition", "Qty", "Offer price"].includes(label)) };

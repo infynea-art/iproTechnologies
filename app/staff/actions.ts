@@ -220,46 +220,6 @@ function applyTrackedMovement(id: string, source: Location | null, destination: 
   return { tokens: tokens.join(", "), serials: recordedSerials.some(Boolean) ? recordedSerials.join(", ") : tokens.length ? "" : serialText };
 }
 
-export async function saveUnit(ids: string[], existingToken: string | null, _state: ActionState, data: FormData): Promise<ActionState> {
-  try {
-    await requirePermission("stock");
-    const token = existingToken ?? text(data, "unit token", 100);
-    if (!token || token.includes(",")) throw new FormError("Enter one token number without commas.");
-    const serial = text(data, "unit serial", 180);
-    const remarks = text(data, "unit remarks", 1000);
-    const saleBetween = text(data, "sale between");
-    const price = (key: string) => {
-      const raw = text(data, key);
-      return raw ? integer(raw, 0) : null;
-    };
-    const prices = [price("unit final price"), price("circle price"), price("circle final price")] as const;
-    const db = inventoryDb();
-    transact(() => {
-      const current = unitByToken(token);
-      const selectedId = ids.length === 1 ? ids[0] : text(data, "unit listing");
-      if (existingToken) {
-        if (!current || !ids.includes(current.product_id)) throw new FormError("Token not found in this selection.");
-        db.prepare(`UPDATE inventory_units SET serial = ?, remarks = ?, final_price = ?, circle_price = ?,
-          circle_final_price = ?, sale_between = ?, updated_at = ? WHERE token = ?`).run(serial, remarks, ...prices, saleBetween, Date.now(), token);
-        return;
-      }
-      if (current) throw new FormError("That token number is already assigned.");
-      if (!ids.includes(selectedId)) throw new FormError("Choose a listing variant.");
-      const listing = getListing(selectedId);
-      if (!listing) throw new FormError("Listing not found.");
-      const at = location(data, "unit location");
-      if (trackedAt(selectedId, at) >= listing.balances[at]) throw new FormError("There are no unassigned units at this location for that variant.");
-      db.prepare(`INSERT INTO inventory_units (token, product_id, serial, location, status, remarks, final_price,
-        circle_price, circle_final_price, sale_between, updated_at) VALUES (?, ?, ?, ?, 'On hand', ?, ?, ?, ?, ?, ?)`
-      ).run(token, selectedId, serial, at, remarks, ...prices, saleBetween, Date.now());
-    });
-    revalidatePath("/admin");
-    return { success: true, message: existingToken ? "Token details saved." : "Token assigned to an existing unit." };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
 export async function moveStock(listingIds: string[], _state: ActionState, data: FormData): Promise<ActionState> {
   try {
     const staff = await requirePermission("stock");
