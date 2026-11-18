@@ -5,12 +5,40 @@ const masterPath = "/admin?view=stock&section=all-details";
 const pageSize = 25;
 const names = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base" });
 
-export type MasterQuery = {
+type SourceColumn = keyof SourceFields;
+type FilterName = "status" | "location" | `field${number}`;
+type MasterRecord = ReturnType<typeof masterRecords>[number];
+
+export type MasterQuery = Partial<Record<FilterName, string | string[]>> & {
   masterPage?: string;
   token?: string;
-  status?: string;
   linked?: string;
 };
+
+const commonColumns = new Set<SourceColumn>(["Brand", "Model", "RAM", "SSD", "Condition"]);
+const sourceFilters = sourceColumns.map((column, index) => ({
+  name: `field${index}` as const, column, label: column === "Location" ? "Original location" : column,
+  common: commonColumns.has(column),
+}));
+const filters = [
+  { name: "status", label: "Status", common: true },
+  { name: "location", label: "Physical location", common: true },
+  ...sourceFilters,
+] as const;
+
+function sourceValue(record: MasterRecord, column: SourceColumn) {
+  if (record.fields) return record.fields[column];
+  if (column === "Token NO.") return record.token;
+  if (column === "Serial Number") return record.serial;
+  if (column === "Brand") return record.brand ?? "";
+  if (column === "Model") return record.model ?? "";
+  return record.catalogueDetails.find(({ label }) => label.toLowerCase() === column.toLowerCase())?.value ?? "";
+}
+
+function filterValue(record: MasterRecord, filter: (typeof filters)[number]) {
+  if ("column" in filter) return sourceValue(record, filter.column);
+  return (filter.name === "status" ? record.status : record.location) ?? "";
+}
 
 function onPage<T>(items: T[], requested?: string) {
   const pages = Math.max(1, Math.ceil(items.length / pageSize));
@@ -27,11 +55,18 @@ function url(params: Record<string, string>, anchor?: string) {
 export function MasterInventory({ query }: { query: MasterQuery }) {
   const records = masterRecords().sort((a, b) => names.compare(a.token, b.token));
   const term = typeof query.token === "string" ? query.token.trim().slice(0, 180) : "";
-  const statuses = [...new Set(records.flatMap(({ status }) => status ? [status] : []))].sort(names.compare);
-  const status = typeof query.status === "string" && statuses.includes(query.status) ? query.status : "";
-  const matches = records.filter((record) => (!status || record.status === status) && (
-    [record.token, record.serial, record.brand, record.model].some((value) => value?.toLowerCase().includes(term.toLowerCase()))
-  ));
+  const availableFilters = filters.map((filter) => {
+    const values = [...new Set(records.map((record) => filterValue(record, filter)))].sort(names.compare);
+    const requested = query[filter.name];
+    const value = typeof requested === "string" && requested ? requested.replace(/^v:/, "") : undefined;
+    return { filter, values, selected: value !== undefined && values.includes(value) ? value : undefined };
+  });
+  const activeFilters = availableFilters.filter(({ selected }) => selected !== undefined);
+  const selections = Object.fromEntries(activeFilters.map(({ filter, selected }) => [filter.name, `v:${selected}`]));
+  const matches = records.filter((record) => {
+    const searchable = [record.token, record.serial, record.brand, record.fields?.Series, record.model].join(" ").toLowerCase();
+    return searchable.includes(term.toLowerCase()) && activeFilters.every(({ filter, selected }) => filterValue(record, filter) === selected);
+  });
   const visible = onPage(matches, query.masterPage);
 
   return (
@@ -40,37 +75,61 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
         <h2>Master laptop inventory</h2>
         <Link href={url({ linked: "1" })} className="button button-outline">Catalogue-linked token tools</Link>
       </div>
-      <form action="/admin" className="staff-search master-search">
+      <form action="/admin" className="staff-form master-filters" key={url({ token: term, ...selections })}>
         <input type="hidden" name="view" value="stock" />
         <input type="hidden" name="section" value="all-details" />
-        <label>Find a token, serial or model<input type="search" name="token" defaultValue={term} maxLength={180} /></label>
-        <label>Status<select name="status" defaultValue={status}>
-          <option value="">All statuses</option>
-          {statuses.map((value) => <option key={value}>{value}</option>)}
-        </select></label>
-        <button type="submit" className="button button-outline">Search</button>
+        <div className="staff-fields">
+          <label>Find a token, serial or model<input type="search" name="token" defaultValue={term} maxLength={180} /></label>
+          {availableFilters.filter(({ filter }) => filter.common).map(({ filter, values, selected }) => (
+            <FilterSelect key={filter.name} name={filter.name} label={filter.label} values={values} selected={selected} />
+          ))}
+        </div>
+        <details open={activeFilters.some(({ filter }) => !filter.common) || undefined}>
+          <summary>More filters</summary>
+          <div className="staff-fields">
+            {availableFilters.filter(({ filter }) => !filter.common).map(({ filter, values, selected }) => (
+              <FilterSelect key={filter.name} name={filter.name} label={filter.label} values={values} selected={selected} />
+            ))}
+          </div>
+        </details>
+        <div className="staff-actions">
+          <button type="submit" className="button button-primary">Apply filters</button>
+          <Link href={masterPath} className="button button-outline">Clear filters</Link>
+        </div>
       </form>
-      <p className="section-copy">{matches.length} {matches.length === 1 ? "laptop" : "laptops"}{term || status ? ` of ${records.length}` : ""}</p>
+      <p className="section-copy">{matches.length} {matches.length === 1 ? "laptop" : "laptops"}{term || activeFilters.length ? ` of ${records.length}` : ""}</p>
       {matches.length > 0 && (
         <div className="staff-table-wrap" role="region" tabIndex={0} aria-label="Master laptop inventory">
           <table className="staff-transaction-table">
-            <thead><tr><th scope="col">Token</th><th scope="col">Brand / Model</th><th scope="col">Serial number</th><th scope="col">Condition</th><th scope="col">Physical location</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
+            <thead><tr><th scope="col">Token</th><th scope="col">Brand / Model</th><th scope="col">RAM</th><th scope="col">SSD</th><th scope="col">Condition</th><th scope="col">Physical location</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
             <tbody>{visible.rows.map((record) => (
               <tr key={record.token}>
                 <th scope="row">{record.token}</th>
                 <td>{[record.brand, record.fields?.Series, record.model].filter(Boolean).join(" ") || "—"}</td>
-                <td>{record.serial || "—"}</td>
+                <td>{sourceValue(record, "RAM") || "—"}</td>
+                <td>{sourceValue(record, "SSD") || "—"}</td>
                 <td>{record.fields?.Condition || "—"}</td>
                 <td>{record.location || "—"}</td>
                 <td>{record.status || "—"}</td>
-                <td>{record.fields ? <OriginalFields fields={record.fields} /> : <span className="muted">Catalogue-linked record</span>}</td>
+                <td>{record.fields ? <OriginalFields fields={record.fields} /> : <details><summary>View details</summary><p>Serial number {record.serial || "—"}</p></details>}</td>
               </tr>
             ))}</tbody>
           </table>
         </div>
       )}
-      <Pagination page={visible.page} pages={visible.pages} link={(page) => url({ token: term, status, masterPage: String(page) }, "master-register")} />
+      <Pagination page={visible.page} pages={visible.pages} link={(page) => url({ token: term, ...selections, masterPage: String(page) }, "master-register")} />
     </section>
+  );
+}
+
+function FilterSelect({ name, label, values, selected }: { name: FilterName; label: string; values: string[]; selected?: string }) {
+  return (
+    <label>{label}
+      <select name={name} defaultValue={selected === undefined ? "" : `v:${selected}`}>
+        <option value="">Any</option>
+        {values.map((value) => <option key={value} value={`v:${value}`}>{value.trim() || "Blank"}</option>)}
+      </select>
+    </label>
   );
 }
 
