@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import sharp from "sharp";
-import { authenticate, currentStaff, endSession, hasPermission, permissions, type Permission, type Role } from "@/lib/staff-access";
+import { authenticate, canManageAdmins, currentStaff, endSession, hasPermission, permissions, type Permission } from "@/lib/staff-access";
 import { emptyBalances, getListing, inventoryCategories, inventoryDb, locations, type Location } from "@/lib/inventory";
 import { hashPassword, staffDb, transact } from "@/lib/staff-db.mjs";
 import type { Product } from "@/lib/products";
@@ -55,22 +55,21 @@ async function requirePermission(permission: Permission) {
 function revalidateInventory() {
   revalidatePath("/");
   revalidatePath("/admin");
-  revalidatePath("/developer");
 }
 
-export async function signIn(role: Role, _state: ActionState, data: FormData): Promise<ActionState> {
+export async function signIn(_state: ActionState, data: FormData): Promise<ActionState> {
   let success = false;
   try {
     const email = emailAddress(data);
     const password = data.get("password");
     if (typeof password === "string" && password.length >= 12 && password.length <= 128) {
-      success = await authenticate(role, email, password);
+      success = await authenticate(email, password);
     }
   } catch (error) {
     if (!(error instanceof FormError)) throw error;
   }
   if (!success) return { message: "Sign-in failed. Check your email and password, or try again later." };
-  redirect(role === "developer" ? "/developer" : "/admin");
+  redirect("/admin");
 }
 
 export async function signOut() {
@@ -108,11 +107,9 @@ function listingDetails(data: FormData) {
 }
 
 export async function createListing(_state: ActionState, data: FormData): Promise<ActionState> {
-  let target: Role;
   let id: string;
   try {
-    const staff = await requirePermission("create");
-    target = staff.role;
+    await requirePermission("create");
     id = randomUUID();
     const details = listingDetails(data);
     const product: Product = { id, ...details, price: "₹0", qty: 0 };
@@ -121,7 +118,7 @@ export async function createListing(_state: ActionState, data: FormData): Promis
   } catch (error) {
     return failure(error);
   }
-  redirect(`/${target}?listing=${id}`);
+  redirect(`/admin?listing=${id}`);
 }
 
 function readOptions<T>(data: FormData, key: string, parse: (cells: string[]) => T): T[] {
@@ -319,14 +316,14 @@ export async function editMedia(id: string, _state: ActionState, data: FormData)
 
 export async function saveAdmin(id: number | null, _state: ActionState, data: FormData): Promise<ActionState> {
   try {
-    if ((await currentStaff())?.role !== "developer") throw new FormError("Developer access is required.");
+    if (!canManageAdmins(await currentStaff())) throw new FormError("Account owner access is required.");
     const password = data.get("password");
     if ((id === null || password) && (typeof password !== "string" || password.length < 12 || password.length > 128)) {
       throw new FormError("Set a password between 12 and 128 characters.");
     }
     const email = emailAddress(data);
     const newHash = typeof password === "string" && password ? await hashPassword(password) : undefined;
-    if ((await currentStaff())?.role !== "developer") throw new FormError("Developer access is required.");
+    if (!canManageAdmins(await currentStaff())) throw new FormError("Account owner access is required.");
     const enabled = data.get("enabled") === "yes";
     const access = JSON.stringify(data.getAll("permissions").filter((key) => typeof key === "string" && Object.hasOwn(permissions, key)));
     const db = staffDb();
@@ -342,7 +339,7 @@ export async function saveAdmin(id: number | null, _state: ActionState, data: Fo
       if (!update.changes) throw new FormError("Admin account not found.");
       if (newHash || !enabled || currentEmail !== email) db.prepare("DELETE FROM sessions WHERE staff_id = ?").run(id);
     });
-    revalidatePath("/developer");
+    revalidatePath("/admin");
     return { success: true, message: id === null ? "Admin account created." : "Admin access updated." };
   } catch (error) {
     return failure(error);

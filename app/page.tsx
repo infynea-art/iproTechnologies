@@ -161,7 +161,6 @@ export default function HomePage() {
         </div>
         <nav className="content-width footer-staff" aria-label="Staff access">
           <Link href="/admin">Admin login</Link>
-          <Link href="/developer">Developer login</Link>
         </nav>
       </footer>
     </>

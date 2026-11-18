@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
     serverActions: { bodySizeLimit: "22mb" },
   },
+  redirects() {
+    return [{ source: "/developer", destination: "/admin", permanent: true }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

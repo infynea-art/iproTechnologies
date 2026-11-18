@@ -2,7 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
-import { currentStaff, hasPermission, permissions, type Permission, type Role } from "@/lib/staff-access";
+import { canManageAdmins, currentStaff, hasPermission, permissions, type Permission } from "@/lib/staff-access";
 import { inventoryCategories, listInventory, locations, movementHistory, type Listing } from "@/lib/inventory";
 import { staffDb } from "@/lib/staff-db.mjs";
 import type { Product } from "@/lib/products";
@@ -11,7 +11,7 @@ import { createListing, editMedia, moveStock, saveAdmin, saveListing, signIn, si
 
 type Query = Promise<{ listing?: string; q?: string; view?: string }>;
 
-export function StaffWorkspace({ role, searchParams }: { role: Role; searchParams: Query }) {
+export function StaffWorkspace({ searchParams }: { searchParams: Query }) {
   return (
     <main className="staff-page">
       <header className="staff-header">
@@ -21,35 +21,23 @@ export function StaffWorkspace({ role, searchParams }: { role: Role; searchParam
         </div>
       </header>
       <Suspense fallback={<p className="content-width staff-loading">Loading staff workspace…</p>}>
-        <StaffContent role={role} searchParams={searchParams} />
+        <StaffContent searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function StaffContent({ role, searchParams }: { role: Role; searchParams: Query }) {
+async function StaffContent({ searchParams }: { searchParams: Query }) {
   const staff = await currentStaff();
-  const title = role === "developer" ? "Developer" : "Admin";
-  const route = `/${role}`;
-  if (staff?.role !== role) {
+  if (!staff) {
     return (
       <section className="staff-card staff-signin">
-        <h1>{title} login</h1>
-        {staff ? (
-          <>
-            <p>You’re signed in as {staff.email}.</p>
-            <div className="staff-actions">
-              <Link href={`/${staff.role}`} className="button button-primary">Open your workspace</Link>
-              <form action={signOut}><button type="submit" className="button button-outline">Sign out</button></form>
-            </div>
-          </>
-        ) : (
-          <ActionForm action={signIn.bind(null, role)}>
-            <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
-            <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} /></label>
-            <Submit>Sign in</Submit>
-          </ActionForm>
-        )}
+        <h1>Admin login</h1>
+        <ActionForm action={signIn}>
+          <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
+          <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} /></label>
+          <Submit>Sign in</Submit>
+        </ActionForm>
       </section>
     );
   }
@@ -60,17 +48,18 @@ async function StaffContent({ role, searchParams }: { role: Role; searchParams: 
   const term = typeof q === "string" ? q.slice(0, 200) : "";
   const filtered = items.filter(({ product }) => `${product.brand} ${product.model} ${product.category} ${product.id}`.toLowerCase().includes(term.trim().toLowerCase()));
   const selected = items.find(({ product }) => product.id === listing);
-  const accessView = role === "developer" && view === "access";
+  const managesAdmins = canManageAdmins(staff);
+  const accessView = managesAdmins && view === "access";
 
   return (
     <div className="content-width staff-workspace">
       <div className="staff-title">
-        <div><h1>{title} workspace</h1><p className="muted">{staff.email}</p></div>
+        <div><h1>Admin workspace</h1><p className="muted">{staff.email}</p></div>
         <form action={signOut}><button type="submit" className="button button-outline">Sign out</button></form>
       </div>
       <nav aria-label="Staff navigation" className="staff-actions">
-        <Link className={`button ${accessView ? "button-outline" : "button-primary"}`} href={route}>Inventory</Link>
-        {role === "developer" && <Link className={`button ${accessView ? "button-primary" : "button-outline"}`} href="/developer?view=access">Admin access</Link>}
+        <Link className={`button ${accessView ? "button-outline" : "button-primary"}`} href="/admin">Inventory</Link>
+        {managesAdmins && <Link className={`button ${accessView ? "button-primary" : "button-outline"}`} href="/admin?view=access">Admin access</Link>}
       </nav>
       {accessView ? <AccessPanel /> : (
         <>
@@ -81,7 +70,7 @@ async function StaffContent({ role, searchParams }: { role: Role; searchParams: 
           </div>
 
           {selected ? (
-            <ListingEditor key={selected.product.id} listing={selected} can={can} route={route} />
+            <ListingEditor key={selected.product.id} listing={selected} can={can} />
           ) : view === "new" && can("create") ? (
             <section className="staff-card">
               <h2>New draft listing</h2>
@@ -91,9 +80,9 @@ async function StaffContent({ role, searchParams }: { role: Role; searchParams: 
             <section className="staff-card">
               <div className="staff-title">
                 <h2>Stock by location</h2>
-                {can("create") && <Link href={`${route}?view=new`} className="button button-primary">New listing</Link>}
+                {can("create") && <Link href="/admin?view=new" className="button button-primary">New listing</Link>}
               </div>
-              <form action={route} className="staff-search">
+              <form action="/admin" className="staff-search">
                 <label>Find a listing<input type="search" name="q" defaultValue={term} placeholder="Brand, model or listing ID" /></label>
                 <button type="submit" className="button button-outline">Search</button>
               </form>
@@ -103,7 +92,7 @@ async function StaffContent({ role, searchParams }: { role: Role; searchParams: 
                   <tbody>
                     {filtered.map(({ product, published, balances }) => (
                       <tr key={product.id}>
-                        <th scope="row"><Link href={`${route}?listing=${product.id}`}>{product.brand} {product.model}</Link></th>
+                        <th scope="row"><Link href={`/admin?listing=${product.id}`}>{product.brand} {product.model}</Link></th>
                         <td>{published ? "Published" : "Draft"}</td><td>{product.price}</td>
                         {locations.map((item) => <td key={item}>{balances[item]}</td>)}
                         <td>{product.qty}</td>
@@ -151,13 +140,13 @@ function ListingFields({ product }: { product?: Product }) {
   );
 }
 
-function ListingEditor({ listing, can, route }: { listing: Listing; can: (permission: Permission) => boolean; route: string }) {
+function ListingEditor({ listing, can }: { listing: Listing; can: (permission: Permission) => boolean }) {
   const { product, version, published } = listing;
   const options = product.options;
   return (
     <div className="staff-editor">
       <section className="staff-card">
-        <Link href={route}>← Stock by location</Link>
+        <Link href="/admin">← Stock by location</Link>
         <div className="staff-title"><h2>{product.brand} {product.model}</h2><span className="staff-state">{published ? "Published" : "Draft"}</span></div>
         <p className="muted">{product.id} · {product.price} · {product.qty} units</p>
         {can("publish") && (

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { staffDb, transact, verifyPassword } from "./staff-db.mjs";
 
-export type Role = "admin" | "developer";
+type Role = "admin" | "developer";
 
 export const permissions = {
   create: "Create draft listings",
@@ -33,11 +33,15 @@ function resolveStaff(session: string): Staff | undefined {
   `).get(session, Date.now()) as Staff | undefined;
 }
 
-export function hasPermission(staff: Staff, permission: Permission) {
-  return staff.role === "developer" || (JSON.parse(staff.permissions) as string[]).includes(permission);
+export function canManageAdmins(staff: Staff | undefined) {
+  return staff?.role === "developer";
 }
 
-export async function authenticate(role: Role, email: string, password: string) {
+export function hasPermission(staff: Staff, permission: Permission) {
+  return canManageAdmins(staff) || (JSON.parse(staff.permissions) as string[]).includes(permission);
+}
+
+export async function authenticate(email: string, password: string) {
   const now = Date.now();
   const db = staffDb();
   const allowed = transact(() => {
@@ -52,11 +56,11 @@ export async function authenticate(role: Role, email: string, password: string) 
   });
   if (!allowed) return false;
 
-  const entry = db.prepare("SELECT id, role, password, enabled FROM staff WHERE email = ?").get(email) as
-    | { id: number; role: Role; password: string; enabled: number }
+  const entry = db.prepare("SELECT id, password, enabled FROM staff WHERE email = ?").get(email) as
+    | { id: number; password: string; enabled: number }
     | undefined;
   const valid = await verifyPassword(password, entry?.password);
-  if (!valid || !entry?.enabled || entry.role !== role) return false;
+  if (!valid || !entry?.enabled) return false;
 
   const token = randomBytes(32).toString("hex");
   const jar = await cookies();

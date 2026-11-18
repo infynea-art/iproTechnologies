@@ -4,13 +4,13 @@ import { hashPassword, staffDb, transact } from "../lib/staff-db.mjs";
 
 const email = process.argv[2]?.trim().toLowerCase();
 if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-  console.error("Usage: npm run staff:setup -- developer@example.com");
+  console.error("Usage: npm run staff:setup -- owner@example.com");
   process.exit(1);
 }
 
 const output = new Writable({ write(_chunk, _encoding, done) { done(); } });
 const input = createInterface({ input: process.stdin, output, terminal: process.stdin.isTTY });
-if (process.stdin.isTTY) process.stderr.write("Developer password (12–128 characters, hidden): ");
+if (process.stdin.isTTY) process.stderr.write("Account owner password (12–128 characters, hidden): ");
 const iterator = input[Symbol.asyncIterator]();
 const { value: password } = await iterator.next();
 input.close();
@@ -32,4 +32,4 @@ transact(() => {
     db.prepare("INSERT INTO staff (email, password, role) VALUES (?, ?, 'developer')").run(email, hash);
   }
 });
-console.log("Developer login is ready.");
+console.log("Account owner login is ready at /admin.");
