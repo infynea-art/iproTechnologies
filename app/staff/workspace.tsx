@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { canManageAdmins, currentStaff, hasPermission, permissions, type Permission } from "@/lib/staff-access";
 import { inventoryCategories, listInventory, locations, type Listing } from "@/lib/inventory";
@@ -9,9 +10,10 @@ import { ActionForm, Submit } from "./action-form";
 import { createListing, editMedia, saveAdmin, saveListing, signIn, signOut, updateMedia } from "./actions";
 
 import { componentType } from "@/lib/stock-family";
+import type { MasterQuery } from "./master-inventory";
 import { StockPanel, StockWorkspace } from "./stock-workspace";
 
-type Query = Promise<{ listing?: string; q?: string; view?: string; brand?: string; model?: string; section?: string; group?: string; token?: string }>;
+type Query = Promise<MasterQuery & { listing?: string; q?: string; view?: string; brand?: string; model?: string; section?: string; group?: string }>;
 
 export function StaffWorkspace({ searchParams }: { searchParams: Query }) {
   return (
@@ -30,6 +32,7 @@ export function StaffWorkspace({ searchParams }: { searchParams: Query }) {
 }
 
 async function StaffContent({ searchParams }: { searchParams: Query }) {
+  await connection();
   const staff = await currentStaff();
   if (!staff) {
     return (
@@ -44,7 +47,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
     );
   }
 
-  const { listing, q, view, brand, model, section, group, token } = await searchParams;
+  const { listing, q, view, brand, model, section, group, ...masterQuery } = await searchParams;
   const can = (permission: Permission) => hasPermission(staff, permission);
   const items = listInventory();
   const term = typeof q === "string" ? q.slice(0, 200) : "";
@@ -65,7 +68,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
         {can("stock") && <Link className={`button ${stockView ? "button-primary" : "button-outline"}`} href="/admin?view=stock">Stock</Link>}
         {managesAdmins && <Link className={`button ${accessView ? "button-primary" : "button-outline"}`} href="/admin?view=access">Admin access</Link>}
       </nav>
-      {accessView ? <AccessPanel /> : stockView ? <StockWorkspace items={items} brand={brand} model={model} section={section} group={group} token={token} /> : (
+      {accessView ? <AccessPanel /> : stockView ? <StockWorkspace items={items} brand={brand} model={model} section={section} group={group} staffId={staff.id} masterQuery={masterQuery} /> : (
         <>
           <div className="staff-totals">
             <div className="staff-card"><span>Listings</span><strong>{items.length}</strong></div>

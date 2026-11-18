@@ -4,6 +4,7 @@ import { inventoryCategories, listUnits, locations, movementHistory, type Invent
 import { ActionForm, Submit } from "./action-form";
 import { stockFamily } from "@/lib/stock-family";
 import { moveStock, saveUnit } from "./actions";
+import { MasterInventory, type MasterQuery } from "./master-inventory";
 import { StockFilters, TransactionFields } from "./stock-controls";
 
 const names = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base" });
@@ -47,8 +48,8 @@ function inGroup(listing: Listing, group: string) {
   return family === "laptops" && listing.product.brand.toLowerCase() === group;
 }
 
-export function StockWorkspace({ items, brand, model, section, group, token }: {
-  items: Listing[]; brand?: string; model?: string; section?: string; group?: string; token?: string;
+export function StockWorkspace({ items, brand, model, section, group, staffId, masterQuery }: {
+  items: Listing[]; brand?: string; model?: string; section?: string; group?: string; staffId: number; masterQuery: MasterQuery;
 }) {
   const activeSection = sections.find(([value]) => value === section)?.[0] ?? "in-out";
   const groups = activeSection === "in-out" ? entryGroups
@@ -74,7 +75,9 @@ export function StockWorkspace({ items, brand, model, section, group, token }: {
   const listings = selectedBrand && model ? catalog.get(selectedBrand)?.get(model) : undefined;
   const selectedModel = listings ? model ?? "" : "";
   const filtered = listings ?? (selectedBrand ? eligible.filter(({ product }) => product.brand === selectedBrand) : eligible);
-  const href = stockHref(activeSection, activeGroup === "all" ? undefined : activeGroup);
+  const linked = activeSection === "all-details" && masterQuery.linked === "1";
+  const showMaster = activeSection === "all-details" && !linked;
+  const href = stockHref(activeSection, activeGroup === "all" ? undefined : activeGroup) + (linked ? "&linked=1" : "");
   const title = listings ? `${selectedBrand} ${selectedModel}` : undefined;
   const activeLabel = sections.find(([value]) => value === activeSection)?.[1];
 
@@ -91,7 +94,8 @@ export function StockWorkspace({ items, brand, model, section, group, token }: {
             {groups.map(([value, label]) => <Link key={value} className={`button ${activeGroup === value ? "button-primary" : "button-outline"}`} aria-current={value === activeGroup ? "page" : undefined} href={stockHref(activeSection, value)}>{label}</Link>)}
           </nav>
         )}
-        <StockFilters brands={brands} brand={selectedBrand} model={selectedModel} href={href} />
+        {linked && <Link className="button button-outline" href={stockHref("all-details")}>Back to master inventory</Link>}
+        {!showMaster && <StockFilters brands={brands} brand={selectedBrand} model={selectedModel} href={href} />}
         {activeSection === "in-out" && !listings && (
           <p className="muted">{!eligible.length ? "No listings in this group. Create a listing in Inventory first." : "Choose a brand and model to record a transaction."}</p>
         )}
@@ -114,7 +118,8 @@ export function StockWorkspace({ items, brand, model, section, group, token }: {
           <TransactionHistory listings={filtered} />
         </section>
       )}
-      {activeSection === "all-details" && <UnitRegister key={href + title} listings={filtered} selected={listings} brand={selectedBrand} model={selectedModel} token={token} />}
+      {showMaster && <MasterInventory staffId={staffId} query={masterQuery} />}
+      {linked && <UnitRegister key={href + title} listings={filtered} selected={listings} brand={selectedBrand} model={selectedModel} token={masterQuery.token} />}
     </div>
   );
 }
@@ -282,6 +287,7 @@ function UnitRegister({ listings, selected, brand, model, token }: {
       <form action="/admin" className="staff-search">
         <input type="hidden" name="view" value="stock" />
         <input type="hidden" name="section" value="all-details" />
+        <input type="hidden" name="linked" value="1" />
         {brand && <input type="hidden" name="brand" value={brand} />}
         {model && <input type="hidden" name="model" value={model} />}
         <label>Find a token or serial number<input type="search" name="token" defaultValue={query} maxLength={180} /></label>
