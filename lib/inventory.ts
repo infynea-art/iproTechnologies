@@ -56,19 +56,27 @@ export function getListing(id: string) {
   if (row) return decode(row);
 }
 
+export type MovementProduct = Pick<Product, "brand" | "model" | "price" | "condition" | "details">;
+
 export type Movement = {
-  id: number; recorded_at: number; quantity: number; source: string | null;
+  id: number; product_id: string; recorded_at: number; quantity: number; source: string | null;
   destination: string | null; reference: string; notes: string; email: string;
   occurred_on: string | null; customer: string | null; phone: string | null;
   sale_amount: number | null; payment_reference: string | null;
+  movement_type: string | null; product_snapshot: string | null; token: string | null;
+  serial_numbers: string | null; remarks: string | null; final_price: number | null; payment_details: string | null;
 };
 
-export function movementHistory(id: string) {
+export function movementHistory(ids: string[]) {
+  if (!ids.length) return [];
   return inventoryDb().prepare(`
-    SELECT movements.id, recorded_at, quantity, source, destination, reference, notes, email,
-      occurred_on, customer, phone, sale_amount, payment_reference
+    SELECT movements.id, product_id, recorded_at, quantity, source, destination, reference, notes, email,
+      occurred_on, customer, phone, sale_amount, payment_reference,
+      movement_type, product_snapshot, token, serial_numbers, remarks, final_price, payment_details
     FROM movements JOIN staff ON staff.id = staff_id
-    LEFT JOIN movement_details ON movement_id = movements.id
-    WHERE product_id = ? ORDER BY movements.id DESC
-  `).all(id) as Movement[];
+    LEFT JOIN movement_details ON movement_details.movement_id = movements.id
+    LEFT JOIN movement_records ON movement_records.movement_id = movements.id
+    WHERE product_id IN (${ids.map(() => "?").join(", ")})
+    ORDER BY movements.id DESC
+  `).all(...ids) as Movement[];
 }

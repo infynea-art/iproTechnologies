@@ -328,3 +328,12 @@ body:has(.product-dialog[open]) { overflow: hidden; }
 .staff-success { color: #185640; background: #e2f4eb; }
 .staff-error { color: #861b20; background: #ffebec; }
 .staff-sale-details > .staff-fields { margin-top: .55rem; }
+
+.staff-stock-filters { margin-block: .85rem; }
+.staff-stock-filters label { display: grid; gap: .3rem; font-size: .88rem; font-weight: 620; }
+.staff-stock-filters select { width: 100%; min-height: 2.65rem; padding: .5rem .65rem; border: 1px solid #adbed2; border-radius: .45rem; font-weight: 450; }
+.staff-stock-filters select:disabled { background: var(--soft); }
+.staff-balances .stock-total { background: #e8f1ff; color: var(--blue); }
+.staff-form .staff-transaction-fields { display: grid; gap: .8rem; padding: 0; border: 0; }
+.staff-transaction-table details[open] { min-width: min(18rem, 75vw); }
+.staff-transaction-table details p, .staff-transaction-table details dl { margin-top: .45rem; padding: 0; }

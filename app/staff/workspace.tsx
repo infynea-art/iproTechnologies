@@ -1,15 +1,16 @@
 import Link from "next/link";
 import Image from "next/image";
-import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import { canManageAdmins, currentStaff, hasPermission, permissions, type Permission } from "@/lib/staff-access";
-import { inventoryCategories, listInventory, locations, movementHistory, type Listing } from "@/lib/inventory";
+import { inventoryCategories, listInventory, locations, type Listing } from "@/lib/inventory";
 import { staffDb } from "@/lib/staff-db.mjs";
 import type { Product } from "@/lib/products";
 import { ActionForm, Submit } from "./action-form";
-import { createListing, editMedia, moveStock, saveAdmin, saveListing, signIn, signOut, updateMedia } from "./actions";
+import { createListing, editMedia, saveAdmin, saveListing, signIn, signOut, updateMedia } from "./actions";
 
-type Query = Promise<{ listing?: string; q?: string; view?: string }>;
+import { StockPanel, StockWorkspace } from "./stock-workspace";
+
+type Query = Promise<{ listing?: string; q?: string; view?: string; brand?: string; model?: string }>;
 
 export function StaffWorkspace({ searchParams }: { searchParams: Query }) {
   return (
@@ -42,7 +43,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
     );
   }
 
-  const { listing, q, view } = await searchParams;
+  const { listing, q, view, brand, model } = await searchParams;
   const can = (permission: Permission) => hasPermission(staff, permission);
   const items = listInventory();
   const term = typeof q === "string" ? q.slice(0, 200) : "";
@@ -50,6 +51,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
   const selected = items.find(({ product }) => product.id === listing);
   const managesAdmins = canManageAdmins(staff);
   const accessView = managesAdmins && view === "access";
+  const stockView = can("stock") && view === "stock";
 
   return (
     <div className="content-width staff-workspace">
@@ -58,10 +60,11 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
         <form action={signOut}><button type="submit" className="button button-outline">Sign out</button></form>
       </div>
       <nav aria-label="Staff navigation" className="staff-actions">
-        <Link className={`button ${accessView ? "button-outline" : "button-primary"}`} href="/admin">Inventory</Link>
+        <Link className={`button ${accessView || stockView ? "button-outline" : "button-primary"}`} href="/admin">Inventory</Link>
+        {can("stock") && <Link className={`button ${stockView ? "button-primary" : "button-outline"}`} href="/admin?view=stock">Stock</Link>}
         {managesAdmins && <Link className={`button ${accessView ? "button-primary" : "button-outline"}`} href="/admin?view=access">Admin access</Link>}
       </nav>
-      {accessView ? <AccessPanel /> : (
+      {accessView ? <AccessPanel /> : stockView ? <StockWorkspace items={items} brand={brand} model={model} /> : (
         <>
           <div className="staff-totals">
             <div className="staff-card"><span>Listings</span><strong>{items.length}</strong></div>
@@ -188,52 +191,9 @@ function ListingEditor({ listing, can }: { listing: Listing; can: (permission: P
           </ActionForm>
         </section>
       )}
-      {can("stock") && <StockPanel listing={listing} />}
+      {can("stock") && <StockPanel listings={[listing]} />}
       {can("media") && <MediaPanel product={product} />}
     </div>
-  );
-}
-
-function StockPanel({ listing }: { listing: Listing }) {
-  const { product, balances } = listing;
-  const history = movementHistory(product.id);
-  return (
-    <section className="staff-card">
-      <h2>Stock and movements</h2>
-      <dl className="staff-balances">{locations.map((item) => <div key={item}><dt>{item}</dt><dd>{balances[item]}</dd></div>)}</dl>
-      <ActionForm action={moveStock.bind(null, product.id)}>
-        <input type="hidden" name="request" value={randomUUID()} />
-        <div className="staff-fields">
-          <label>Movement<select name="movement"><option value="receive">Receive stock</option><option value="dispatch">Dispatch stock</option><option value="transfer">Transfer stock</option></select></label>
-          <label>From<select name="source"><option value="">Select a location</option>{locations.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>To<select name="destination"><option value="">Select a location</option>{locations.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>Quantity<input name="quantity" type="number" min="1" max="100000" required /></label>
-          <label>Movement date<input name="movement date" type="date" /></label>
-        </div>
-        <p className="muted">Receiving uses the destination. Dispatch uses the source. A transfer requires both.</p>
-        <label>Reference, token or serial numbers<input name="reference" maxLength={500} /></label>
-        <label>Internal notes<textarea name="notes" rows={2} maxLength={2000} /></label>
-        <details className="staff-sale-details">
-          <summary>Sale and customer details for dispatches</summary>
-          <div className="staff-fields">
-            <label>Customer name<input name="customer" maxLength={180} /></label>
-            <label>Customer phone<input name="customer phone" type="tel" maxLength={35} /></label>
-            <label>Sale amount (₹)<input name="sale amount" type="number" min="0" max="10000000" /></label>
-            <label>Payment reference<input name="payment reference" maxLength={180} /></label>
-          </div>
-        </details>
-        <Submit>Record movement</Submit>
-      </ActionForm>
-      <h3>Movement history</h3>
-      {history.length ? (
-        <div className="staff-table-wrap" tabIndex={0} role="region" aria-label="Stock movements">
-          <table>
-            <thead><tr><th scope="col">Date</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Qty</th><th scope="col">Reference</th><th scope="col">Notes</th><th scope="col">Sale details</th><th scope="col">Recorded by</th></tr></thead>
-            <tbody>{history.map((entry) => <tr key={entry.id}><td>{entry.occurred_on || new Date(entry.recorded_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{entry.source ?? "Incoming"}</td><td>{entry.destination ?? "Dispatched"}</td><td>{entry.quantity}</td><td>{entry.reference || "—"}</td><td>{entry.notes || "—"}</td><td>{[entry.customer, entry.phone, entry.sale_amount === null ? "" : `₹${entry.sale_amount.toLocaleString("en-IN")}`, entry.payment_reference].filter(Boolean).join(" · ") || "—"}</td><td>{entry.email}</td></tr>)}</tbody>
-          </table>
-        </div>
-      ) : <p className="muted">No movements recorded yet.</p>}
-    </section>
   );
 }
 

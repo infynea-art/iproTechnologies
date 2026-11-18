@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import sharp from "sharp";
 import { authenticate, canManageAdmins, currentStaff, endSession, hasPermission, permissions, type Permission } from "@/lib/staff-access";
-import { emptyBalances, getListing, inventoryCategories, inventoryDb, locations, type Location } from "@/lib/inventory";
+import { emptyBalances, getListing, inventoryCategories, inventoryDb, locations, type Location, type MovementProduct } from "@/lib/inventory";
 import { hashPassword, staffDb, transact } from "@/lib/staff-db.mjs";
 import type { Product } from "@/lib/products";
 import type { ProductOptions } from "@/lib/product-options";
@@ -182,13 +182,16 @@ export async function saveListing(id: string, section: "details" | "prices" | "p
   }
 }
 
-export async function moveStock(id: string, _state: ActionState, data: FormData): Promise<ActionState> {
+export async function moveStock(listingIds: string[], _state: ActionState, data: FormData): Promise<ActionState> {
   try {
     const staff = await requirePermission("stock");
+    const id = listingIds.length === 1 ? listingIds[0] : text(data, "listing");
+    if (!listingIds.includes(id)) throw new FormError("Choose a variant for this model.");
     const action = text(data, "movement");
-    if (!["receive", "dispatch", "transfer"].includes(action)) throw new FormError("Choose a movement type.");
+    if (!["receive", "sale", "dispatch", "transfer"].includes(action)) throw new FormError("Choose a transaction type.");
+    const stockOut = action === "sale" || action === "dispatch";
     const source = action === "receive" ? null : location(data, "source");
-    const destination = action === "dispatch" ? null : location(data, "destination");
+    const destination = stockOut ? null : location(data, "destination");
     if (source === destination) throw new FormError("Choose different locations for a transfer.");
     const quantity = integer(text(data, "quantity"), 1, 100000);
     const reference = text(data, "reference", 500);
@@ -200,11 +203,18 @@ export async function moveStock(id: string, _state: ActionState, data: FormData)
         throw new FormError("Enter a valid movement date.");
       }
     }
-    const customer = action === "dispatch" ? text(data, "customer") : "";
-    const phone = action === "dispatch" ? text(data, "customer phone", 35) : "";
-    const amount = action === "dispatch" ? text(data, "sale amount") : "";
+    const customer = stockOut ? text(data, "customer") : "";
+    const phone = stockOut ? text(data, "customer phone", 35) : "";
+    const amount = stockOut ? text(data, "sale amount") : "";
     const saleAmount = amount ? integer(amount, 0) : null;
-    const paymentReference = action === "dispatch" ? text(data, "payment reference") : "";
+    const paymentReference = stockOut ? text(data, "payment reference") : "";
+    if (action === "sale" && (!customer || saleAmount === null)) throw new FormError("Enter the customer name and total sold amount for a sale.");
+    const token = text(data, "token", 500);
+    const serialNumbers = text(data, "serial numbers", 1000);
+    const remarks = text(data, "remarks", 500);
+    const finalPriceText = stockOut ? text(data, "final price") : "";
+    const finalPrice = finalPriceText ? integer(finalPriceText, 0) : null;
+    const paymentDetails = stockOut ? text(data, "payment details", 500) : "";
     const requestId = text(data, "request");
     if (!/^[a-f0-9-]{36}$/.test(requestId)) throw new FormError("Reload the stock form and try again.");
     const db = inventoryDb();
@@ -219,13 +229,20 @@ export async function moveStock(id: string, _state: ActionState, data: FormData)
       db.prepare("UPDATE inventory SET balances = ? WHERE id = ?").run(JSON.stringify(balances), id);
       const movement = db.prepare(`INSERT INTO movements (request_id, product_id, staff_id, recorded_at, quantity, source, destination, reference, notes)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(requestId, id, staff.id, Date.now(), quantity, source, destination, reference, notes);
+      const { brand, model, price, condition, details } = listing.product;
+      const snapshot: MovementProduct = {
+        brand, model, price, condition,
+        details: details.filter(({ label }) => !["Brand", "Condition", "Qty", "Offer price"].includes(label)),
+      };
+      db.prepare(`INSERT INTO movement_records (movement_id, movement_type, product_snapshot, token, serial_numbers, remarks, final_price, payment_details)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(movement.lastInsertRowid, action, JSON.stringify(snapshot), token, serialNumbers, remarks, finalPrice, paymentDetails);
       if (occurredOn || customer || phone || saleAmount !== null || paymentReference) {
         db.prepare(`INSERT INTO movement_details (movement_id, occurred_on, customer, phone, sale_amount, payment_reference)
           VALUES (?, ?, ?, ?, ?, ?)`).run(movement.lastInsertRowid, occurredOn, customer, phone, saleAmount, paymentReference);
       }
     });
     revalidateInventory();
-    return { success: true, message: "Stock movement recorded." };
+    return { success: true, message: "Stock transaction recorded." };
   } catch (error) {
     return failure(error);
   }
