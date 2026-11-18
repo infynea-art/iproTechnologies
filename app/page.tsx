@@ -22,8 +22,8 @@ const questions = [
     answer: "Ask for photos of the specific unit, what’s included, and which warranty or return terms apply. For a laptop, ask about battery health and whether the charger is included. Quote the model and configuration so the store can identify the right listing.",
   },
   {
-    question: "Can I order online or visit the store?",
-    answer: "This site is a browsing catalogue. Confirm the price, stock, showroom address and opening hours with the store before travelling or making a payment.",
+    question: "Can I book online or visit the store?",
+    answer: "Open the product’s full specifications to check if advance booking is available. Confirm the price, stock, showroom address and opening hours with the store before travelling or making a payment.",
   },
 ];
 
@@ -36,6 +36,8 @@ function StoreLink({ className }: { className: string }) {
 }
 
 export default function HomePage() {
+  const phoneNumber = process.env.STORE_PHONE_NUMBER?.trim();
+  const callUrl = phoneNumber && /^\+[1-9]\d{7,14}$/.test(phoneNumber) ? `tel:${phoneNumber}` : undefined;
   const whatsappNumber = process.env.STORE_WHATSAPP_NUMBER?.trim();
   const enquiryUrl = whatsappNumber && /^[1-9]\d{7,14}$/.test(whatsappNumber)
     ? `https://wa.me/${whatsappNumber}`
@@ -98,7 +100,7 @@ export default function HomePage() {
           <div className="content-width">
             <h2 id="catalogue-title">Product catalogue</h2>
             <p className="section-copy">Compare configurations and listed prices. Check availability with the store before you visit.</p>
-            <Catalog categories={categories} products={products} enquiryUrl={enquiryUrl} />
+            <Catalog categories={categories} products={products} enquiryUrl={enquiryUrl} callUrl={callUrl} />
           </div>
         </section>
 
@@ -126,10 +128,13 @@ export default function HomePage() {
           </div>
           <div>
             <h2>Store enquiries</h2>
-            {enquiryUrl ? (
+            {enquiryUrl || callUrl ? (
               <>
                 <p className="section-copy">Ask about a product, confirm stock, or check the showroom address and opening hours.</p>
-                <a className="button button-primary" href={enquiryUrl} target="_blank" rel="noopener noreferrer">Chat on WhatsApp ↗</a>
+                <div className="actions">
+                  {callUrl && <a className="button button-outline" href={callUrl}>Call the store</a>}
+                  {enquiryUrl && <a className="button button-primary" href={enquiryUrl} target="_blank" rel="noopener noreferrer">Chat on WhatsApp ↗</a>}
+                </div>
               </>
             ) : (
               <p className="section-copy">Online enquiries are currently unavailable. The store’s phone number, showroom address and opening hours are pending confirmation.</p>

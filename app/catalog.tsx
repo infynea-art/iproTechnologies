@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
+import { ProductCover, ProductDetails } from "./product-details";
 import type { CategoryId, Product } from "@/lib/products";
 
 type CatalogProps = {
   categories: { id: CategoryId; name: string }[];
   products: Product[];
   enquiryUrl?: string;
+  callUrl?: string;
 };
 
 const specificationLabels: Record<CategoryId, string[]> = {
@@ -131,7 +133,7 @@ function searchCriteria(data: FormData, categories: CatalogProps["categories"]) 
   return { criteria, terms, searchable, budget };
 }
 
-export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
+export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogProps) {
   const searchForm = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -313,7 +315,7 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
             </div>
             {visibleItems.length > 0 ? (
               <div className="product-grid">
-                {visibleItems.map((product) => <ProductCard key={product.id} product={product} enquiryUrl={enquiryUrl} />)}
+                {visibleItems.map((product) => <ProductCard key={product.id} product={product} enquiryUrl={enquiryUrl} callUrl={callUrl} />)}
               </div>
             ) : <p className="muted">No matching {name.toLowerCase()}.</p>}
           </section>
@@ -323,16 +325,16 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
   );
 }
 
-function ProductCard({ product, enquiryUrl }: { product: Product; enquiryUrl?: string }) {
-  const name = `${product.brand} ${product.model}`;
+function ProductCard({ product, enquiryUrl, callUrl }: { product: Product; enquiryUrl?: string; callUrl?: string }) {
+  const message = `Hello iPro Technologies, is the ${product.brand} ${product.model} listing (reference ${product.id}) available?`;
   const highlights = specificationLabels[product.category].flatMap((label) => {
     const detail = product.details.find((entry) => entry.label === label);
     return detail ? [detail] : [];
   });
-  const message = `Hello iPro Technologies, is the ${name} listing (${product.summary}, ${product.specs[0]}, ${product.price}; reference ${product.id}) available?`;
 
   return (
     <article className="product-card" id={product.id}>
+      <ProductCover product={product} />
       <div className="product-top">
         <p className="product-brand">{product.brand}</p>
         {product.condition && <span className={`condition condition-${product.condition.toLowerCase()}`}>{product.condition} condition</span>}
@@ -350,9 +352,8 @@ function ProductCard({ product, enquiryUrl }: { product: Product; enquiryUrl?: s
         <strong>{product.price}</strong>
         <span>{product.qty} listed in stock</span>
       </div>
-      <details className="product-details" id={`details-${product.id}`}>
-        <summary>Full specifications<span className="sr-only"> for {name}</span></summary>
-        <dl className="specs">
+      <ProductDetails product={product} enquiryUrl={enquiryUrl} callUrl={callUrl}>
+        <dl className="specs full-specs">
           {product.details.map(({ label, value }) => (
             <div key={label}>
               <dt>{displayLabels[label] ?? label}</dt>
@@ -360,7 +361,7 @@ function ProductCard({ product, enquiryUrl }: { product: Product; enquiryUrl?: s
             </div>
           ))}
         </dl>
-      </details>
+      </ProductDetails>
       {enquiryUrl && (
         <a className="button button-outline product-enquiry" href={`${enquiryUrl}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">
           Ask on WhatsApp <span aria-hidden="true">↗</span>

@@ -1,0 +1,150 @@
+"use client";
+
+import Image from "next/image";
+import { useRef, useState, type ReactNode } from "react";
+import type { Product } from "@/lib/products";
+
+const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2, minimumFractionDigits: 0 });
+const offer = (amount: number) => rupees.format(amount);
+
+type DetailsProps = {
+  product: Product;
+  enquiryUrl?: string;
+  callUrl?: string;
+  children: ReactNode;
+};
+
+function coverImage(product: Product) {
+  return product.options?.photos?.[0] ?? { src: `/products/${product.category}.webp`, alt: "" };
+}
+
+export function ProductCover({ product }: { product: Product }) {
+  return (
+    <figure className="product-cover">
+      <ProductImage photo={coverImage(product)} />
+      {!product.options?.photos?.length && <figcaption>Representative image</figcaption>}
+    </figure>
+  );
+}
+
+function ProductImage({ photo }: { photo: { src: string; alt: string } }) {
+  return <Image src={photo.src} alt={photo.alt} fill unoptimized sizes="(max-width: 700px) 90vw, 430px" />;
+}
+
+export function ProductDetails({ product, enquiryUrl, callUrl, children }: DetailsProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const name = `${product.brand} ${product.model}`;
+
+  return (
+    <>
+      <button className="button button-outline product-details-trigger" type="button" aria-haspopup="dialog" onClick={() => {
+        dialog.current?.showModal();
+        setOpen(true);
+      }}>
+        Full specifications<span className="sr-only"> for {name}</span>
+      </button>
+      <dialog ref={dialog} className="product-dialog" aria-labelledby={`title-${product.id}`} id={`details-${product.id}`} onClose={() => setOpen(false)}>
+        <header className="product-dialog-header">
+          <div>
+            <p className="product-brand">{product.brand}</p>
+            <h2 id={`title-${product.id}`}>{product.model}</h2>
+          </div>
+          <form method="dialog"><button className="button button-outline" type="submit" autoFocus>Close</button></form>
+        </header>
+        {open && <ProductDetailsBody product={product} enquiryUrl={enquiryUrl} callUrl={callUrl}>{children}</ProductDetailsBody>}
+      </dialog>
+    </>
+  );
+}
+
+function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsProps) {
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [ram, setRam] = useState("");
+  const [ssd, setSsd] = useState("");
+  const { photos, video, upgrades, advanceCheckouts } = product.options ?? {};
+  const installedRam = product.details.find(({ label }) => label === "RAM")?.value;
+  const installedSsd = product.details.find(({ label }) => label === "SSD")?.value;
+  const canUpgradeRam = product.details.some(({ label, value }) => (label === "RAM upgrade option" || label === "RAM upgrade") && value.toLowerCase() === "yes");
+  const ramOption = upgrades?.ram?.find(({ capacity }) => capacity === ram);
+  const ssdOption = upgrades?.ssd?.find(({ capacity }) => capacity === ssd);
+  const total = Number(product.price.replace(/[^0-9]/g, "")) + (ramOption?.extraPrice ?? 0) + (ssdOption?.extraPrice ?? 0);
+  const checkout = product.qty > 0 ? advanceCheckouts?.find((entry) =>
+    (entry.ram ?? "") === ram && (entry.ssd ?? "") === ssd &&
+    entry.amount > 0 && entry.amount <= total && /^https:\/\/[^\s]+$/i.test(entry.url)
+  ) : undefined;
+  const selectedRam = ramOption?.capacity ?? installedRam;
+  const selectedSsd = ssdOption?.capacity ?? installedSsd;
+  const configuration = [selectedRam && `${selectedRam} RAM`, selectedSsd && `${selectedSsd} SSD`].filter(Boolean).join(", ");
+  const message = `Hello iPro Technologies, I’d like to enquire about the ${product.brand} ${product.model} (listing ${product.id})${configuration ? ` with ${configuration}` : ""}, listed at ${offer(total)}. Is it available to book?`;
+
+  return (
+    <div className="product-dialog-body">
+      <div className="product-dialog-grid">
+        <section aria-label="Product media">
+          <figure className="product-gallery-image">
+            <ProductImage photo={photos?.[photoIndex] ?? coverImage(product)} />
+            {!photos?.length && <figcaption>Representative image. Photos of this unit are currently unavailable.</figcaption>}
+          </figure>
+          {!!photos && photos.length > 1 && (
+            <div className="product-thumbnails" aria-label="Product photos">
+              {photos.map((photo, index) => (
+                <button key={photo.src} type="button" aria-label={`Show photo ${index + 1}: ${photo.alt}`} aria-pressed={index === photoIndex} onClick={() => setPhotoIndex(index)}>
+                  <ProductImage photo={{ ...photo, alt: "" }} />
+                </button>
+              ))}
+            </div>
+          )}
+          <h3>Product video</h3>
+          {video ? (
+            <video controls playsInline preload="metadata" src={video.src} poster={photos?.[0]?.src} aria-label="Product video">
+              {video.captions && <track kind="captions" src={video.captions} srcLang="en" label="English" />}
+            </video>
+          ) : <p className="muted">Video currently unavailable.</p>}
+        </section>
+
+        <section aria-label="Specifications and options">
+          <h3>Specifications</h3>
+          {children}
+          {(installedRam || installedSsd) && (
+            <section className="product-configuration" aria-labelledby={`configuration-${product.id}`}>
+              <h3 id={`configuration-${product.id}`}>RAM and SSD options</h3>
+              {!!upgrades?.ram?.length && (
+                <label>RAM
+                  <select value={ram} onChange={(event) => setRam(event.target.value)}>
+                    <option value="">{installedRam} (included)</option>
+                    {upgrades.ram.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
+                  </select>
+                </label>
+              )}
+              {!!upgrades?.ssd?.length && (
+                <label>SSD
+                  <select value={ssd} onChange={(event) => setSsd(event.target.value)}>
+                    <option value="">{installedSsd} (included)</option>
+                    {upgrades.ssd.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
+                  </select>
+                </label>
+              )}
+              {canUpgradeRam && !upgrades?.ram?.length && <p className="muted">RAM is upgradeable. Upgrade prices are pending confirmation.</p>}
+              {installedSsd && !upgrades?.ssd?.length && <p className="muted">SSD upgrade availability and pricing are pending confirmation.</p>}
+            </section>
+          )}
+        </section>
+      </div>
+
+      <section className="product-booking" aria-labelledby={`booking-${product.id}`}>
+        <h3 id={`booking-${product.id}`}>Book or enquire</h3>
+        <p aria-live="polite">Configuration total <strong>{offer(total)}</strong></p>
+        {checkout ? (
+          <p className="muted">{offer(checkout.amount)} advance · {offer(total - checkout.amount)} remaining. Review the booking terms at checkout.</p>
+        ) : <p className="muted">Online advance booking is currently unavailable for this configuration.</p>}
+        <div className="actions">
+          {checkout && <a className="button button-primary" href={checkout.url}>Book with {offer(checkout.amount)} advance</a>}
+          {callUrl && <a className="button button-outline" href={callUrl}>Call the store</a>}
+          {enquiryUrl && <a className="button button-outline" href={`${enquiryUrl}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Message on WhatsApp ↗</a>}
+        </div>
+        {!callUrl && !enquiryUrl && <p className="muted">Store phone and WhatsApp details are pending confirmation.</p>}
+      </section>
+    </div>
+  );
+}

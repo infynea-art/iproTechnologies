@@ -1,3 +1,5 @@
+import { productOptions, type ProductOptions } from "./product-options";
+
 export type CategoryId = "laptops" | "desktops" | "monitors" | "accessories";
 
 export type Condition = "Excellent" | "Good" | "Fair";
@@ -18,6 +20,7 @@ export type Product = {
   condition?: Condition;
   qty: number;
   details: ProductDetail[];
+  options?: ProductOptions;
 };
 
 function offer(amount: number) {
@@ -83,7 +86,7 @@ function laptop(item: LaptopRow): Product {
   };
 }
 
-export const products: Product[] = [
+const inventory: Product[] = [
   laptop({
     id: "lenovo-thinkpad-t495",
     brand: "Lenovo",
@@ -662,3 +665,5 @@ export const products: Product[] = [
     ]),
   },
 ];
+
+export const products = inventory.map((product) => ({ ...product, options: productOptions[product.id] }));
