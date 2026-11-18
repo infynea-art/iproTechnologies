@@ -67,9 +67,9 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
   const { ram, ssd } = calculated;
   const needsCalculation = selection.ram !== ram || selection.ssd !== ssd;
   const { photos, video, upgrades, advanceCheckouts } = product.options ?? {};
-  const hasUpgrades = Boolean(upgrades?.ram?.length || upgrades?.ssd?.length);
   const installedRam = product.details.find(({ label }) => label === "RAM")?.value;
   const installedSsd = product.details.find(({ label }) => label === "SSD")?.value;
+  const hasConfiguration = Boolean(installedRam || installedSsd || upgrades?.ram?.length || upgrades?.ssd?.length);
   const canUpgradeRam = product.details.some(({ label, value }) => (label === "RAM upgrade option" || label === "RAM upgrade") && value.toLowerCase() === "yes");
   const ramOption = upgrades?.ram?.find(({ capacity }) => capacity === ram);
   const ssdOption = upgrades?.ssd?.find(({ capacity }) => capacity === ssd);
@@ -114,50 +114,46 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
         </section>
 
         <section aria-label="Specifications and options">
-          <h3>Specifications</h3>
-          {children}
-          {(installedRam || installedSsd) && (
+          {hasConfiguration && (
             <section className="product-configuration" aria-labelledby={`configuration-${product.id}`}>
               <h3 id={`configuration-${product.id}`}>RAM and SSD options</h3>
-              {!!upgrades?.ram?.length && (
+              {(installedRam || !!upgrades?.ram?.length) && (
                 <label>RAM
                   <select value={selection.ram} onChange={(event) => setSelection({ ...selection, ram: event.target.value })}>
-                    <option value="">{installedRam} (included)</option>
-                    {upgrades.ram.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
+                    <option value="">{installedRam ? `${installedRam} (included)` : "Included configuration"}</option>
+                    {upgrades?.ram?.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
                   </select>
                 </label>
               )}
-              {!!upgrades?.ssd?.length && (
+              {(installedSsd || !!upgrades?.ssd?.length) && (
                 <label>SSD
                   <select value={selection.ssd} onChange={(event) => setSelection({ ...selection, ssd: event.target.value })}>
-                    <option value="">{installedSsd} (included)</option>
-                    {upgrades.ssd.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
+                    <option value="">{installedSsd ? `${installedSsd} (included)` : "Included configuration"}</option>
+                    {upgrades?.ssd?.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
                   </select>
                 </label>
               )}
               {canUpgradeRam && !upgrades?.ram?.length && <p className="muted">RAM is upgradeable. Upgrade prices are pending confirmation.</p>}
               {installedSsd && !upgrades?.ssd?.length && <p className="muted">SSD upgrade availability and pricing are pending confirmation.</p>}
-              {hasUpgrades && (
-                <>
-                  <div className="actions">
-                    <button className="button button-primary" type="button" onClick={() => setCalculated(selection)}>Calculate total</button>
-                    <button className="button button-outline" type="button" onClick={resetConfiguration}>Reset</button>
-                  </div>
-                  <p role="status">
-                    {needsCalculation
-                      ? "Select Calculate total to price your choices."
-                      : <>Configuration total <strong>{offer(total)}</strong></>}
-                  </p>
-                </>
-              )}
+              <div className="actions">
+                <button className="button button-primary" type="button" onClick={() => setCalculated(selection)}>Calculate total</button>
+                <button className="button button-outline" type="button" onClick={resetConfiguration}>Reset</button>
+              </div>
+              <p role="status">
+                {needsCalculation
+                  ? "Select Calculate total to price your choices."
+                  : <>Configuration total <strong>{offer(total)}</strong></>}
+              </p>
             </section>
           )}
+          <h3>Specifications</h3>
+          {children}
         </section>
       </div>
 
       <section className="product-booking" aria-labelledby={`booking-${product.id}`}>
         <h3 id={`booking-${product.id}`}>Book or enquire</h3>
-        {!hasUpgrades && <p>Configuration total <strong>{offer(total)}</strong></p>}
+        {!hasConfiguration && <p>Configuration total <strong>{offer(total)}</strong></p>}
         {needsCalculation ? (
           <p className="muted">Calculate the total to check booking and send your chosen configuration on WhatsApp.</p>
         ) : checkout ? (
