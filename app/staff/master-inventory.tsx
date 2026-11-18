@@ -15,7 +15,7 @@ export type MasterQuery = Partial<Record<FilterName, string | string[]>> & {
   token?: string;
 };
 
-const mainColumns = ["Variant", "RAM", "SSD", "Graphics"] as const satisfies readonly SourceColumn[];
+const mainColumns = ["Variant", "RAM", "SSD", "Graphics", "Condition"] as const satisfies readonly SourceColumn[];
 const mainFields = new Set<SourceColumn>(["Token NO.", "Brand", "Series", "Model", ...mainColumns]);
 const detailColumns = sourceColumns.filter((column) => !mainFields.has(column));
 
@@ -114,6 +114,7 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
                 <th scope="col">Token</th>
                 <th scope="col">Brand / Model</th>
                 {mainColumns.map((column) => <th key={column} scope="col">{column}</th>)}
+                <th scope="col">Physical location</th>
                 <th scope="col">Details</th>
               </tr>
             </thead>
@@ -122,6 +123,7 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
                 <th scope="row">{record.token}</th>
                 <td>{[record.brand, record.fields?.Series, record.model].filter(Boolean).join(" ") || "—"}</td>
                 {mainColumns.map((column) => <td key={column}>{sourceValue(record, column) || "—"}</td>)}
+                <td>{record.location || "—"}</td>
                 <td><RecordDetails record={record} /></td>
               </tr>
             ))}</tbody>
@@ -139,7 +141,6 @@ function RecordDetails({ record }: { record: MasterRecord }) {
     <details>
       <summary>View details</summary>
       <dl className="specs master-source-fields">
-        <div><dt>Physical location</dt><dd>{record.location || "—"}</dd></div>
         <div><dt>Status</dt><dd>{record.status || "—"}</dd></div>
         {details.map(([column, value]) => <div key={column}><dt>{column}</dt><dd>{value || <span className="muted">Blank</span>}</dd></div>)}
       </dl>
