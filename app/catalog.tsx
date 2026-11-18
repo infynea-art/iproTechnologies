@@ -34,13 +34,54 @@ function displayValue(value: string) {
   return value.replace(/(\d)(GB|Hz|W)\b/g, "$1 $2");
 }
 
-function priceAmount(price: string) {
-  return Number(price.replace(/[^0-9]/g, ""));
+function specification(product: Product, label: string) {
+  return product.details.find((detail) => detail.label === label)?.value;
+}
+
+function capacityInGB(value?: string) {
+  const match = value?.match(/(\d+(?:\.\d+)?)\s*(GB|TB)\b/i);
+  if (match) return Number(match[1]) * (match[2].toUpperCase() === "TB" ? 1000 : 1);
+}
+
+function yesOrNo(value?: string) {
+  const normalized = value?.trim().toLowerCase();
+  if (normalized === "yes" || normalized === "360 touch") return 1;
+  if (normalized === "no") return 0;
+}
+
+type SortValue = number | string | undefined;
+
+const sortFields = {
+  brand: { label: "Brand", value: (product) => product.brand },
+  model: { label: "Model", value: (product) => specification(product, "Model") ?? product.model },
+  series: { label: "Series", value: (product) => specification(product, "Series") },
+  ram: { label: "RAM", value: (product) => capacityInGB(specification(product, "RAM")) },
+  ssd: { label: "SSD", value: (product) => capacityInGB(specification(product, "SSD")) },
+  screen: { label: "Screen size", value: (product) => Number(specification(product, "Screen size")?.match(/^\d+(?:\.\d+)?/)?.[0]) || undefined },
+  touch: { label: "Touchscreen", value: (product) => yesOrNo(specification(product, "Touch / non touch")) },
+  backlight: { label: "Keyboard backlight", value: (product) => yesOrNo(specification(product, "Keyboard backlight")) },
+  generation: { label: "Processor generation", value: (product) => Number(specification(product, "Processor")?.match(/\b(\d+)(?:st|nd|rd|th)\b/i)?.[1]) || undefined },
+  price: { label: "Price", value: (product) => Number(product.price.replace(/[^0-9]/g, "")) },
+  quantity: { label: "Stock quantity", value: (product) => product.qty },
+} satisfies Record<string, { label: string; value: (product: Product) => SortValue }>;
+
+type SortField = keyof typeof sortFields;
+const sortKeys = Object.keys(sortFields) as SortField[];
+const names = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base" });
+
+function compareValues(left: SortValue, right: SortValue, descending: boolean) {
+  if (left === undefined) return right === undefined ? 0 : 1;
+  if (right === undefined) return -1;
+  const comparison = typeof left === "number" && typeof right === "number"
+    ? left - right
+    : names.compare(String(left), String(right));
+  return descending ? -comparison : comparison;
 }
 
 export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("listed");
+  const [sort, setSort] = useState<SortField | "listed">("listed");
+  const [direction, setDirection] = useState("ascending");
   const terms = query.trim().toLowerCase().split(/\s+/);
   const matches = products.filter((product) => {
     const categoryName = categories.find(({ id }) => id === product.category)?.name;
@@ -53,10 +94,8 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
   });
 
   if (sort !== "listed") {
-    matches.sort((a, b) => {
-      const difference = priceAmount(a.price) - priceAmount(b.price);
-      return sort === "price-asc" ? difference : -difference;
-    });
+    const getValue = sortFields[sort].value;
+    matches.sort((a, b) => compareValues(getValue(a), getValue(b), direction === "descending"));
   }
 
   return (
@@ -68,10 +107,24 @@ export function Catalog({ categories, products, enquiryUrl }: CatalogProps) {
         </label>
         <label>
           Sort within each category
-          <select value={sort} onChange={(event) => setSort(event.target.value)}>
+          <select value={sort} onChange={(event) => setSort(event.target.value as SortField | "listed")}>
             <option value="listed">Catalogue order</option>
-            <option value="price-asc">Price, low to high</option>
-            <option value="price-desc">Price, high to low</option>
+            {sortKeys.map((key) => {
+              const field = sortFields[key];
+              const hasValues = products.some((product) => field.value(product) !== undefined);
+              return (
+                <option key={key} value={key} disabled={!hasValues}>
+                  {field.label}{hasValues ? "" : " (data unavailable)"}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <label>
+          Sort direction
+          <select value={direction} disabled={sort === "listed"} onChange={(event) => setDirection(event.target.value)}>
+            <option value="ascending">Ascending</option>
+            <option value="descending">Descending</option>
           </select>
         </label>
       </div>
