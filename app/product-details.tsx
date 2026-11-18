@@ -58,18 +58,23 @@ export function ProductDetails({ product, enquiryUrl, callUrl, children }: Detai
   );
 }
 
+const includedConfiguration = { ram: "", ssd: "" };
+
 function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsProps) {
   const [photoIndex, setPhotoIndex] = useState(0);
-  const [ram, setRam] = useState("");
-  const [ssd, setSsd] = useState("");
+  const [selection, setSelection] = useState(includedConfiguration);
+  const [calculated, setCalculated] = useState(includedConfiguration);
+  const { ram, ssd } = calculated;
+  const needsCalculation = selection.ram !== ram || selection.ssd !== ssd;
   const { photos, video, upgrades, advanceCheckouts } = product.options ?? {};
+  const hasUpgrades = Boolean(upgrades?.ram?.length || upgrades?.ssd?.length);
   const installedRam = product.details.find(({ label }) => label === "RAM")?.value;
   const installedSsd = product.details.find(({ label }) => label === "SSD")?.value;
   const canUpgradeRam = product.details.some(({ label, value }) => (label === "RAM upgrade option" || label === "RAM upgrade") && value.toLowerCase() === "yes");
   const ramOption = upgrades?.ram?.find(({ capacity }) => capacity === ram);
   const ssdOption = upgrades?.ssd?.find(({ capacity }) => capacity === ssd);
   const total = Number(product.price.replace(/[^0-9]/g, "")) + (ramOption?.extraPrice ?? 0) + (ssdOption?.extraPrice ?? 0);
-  const checkout = product.qty > 0 ? advanceCheckouts?.find((entry) =>
+  const checkout = !needsCalculation && product.qty > 0 ? advanceCheckouts?.find((entry) =>
     (entry.ram ?? "") === ram && (entry.ssd ?? "") === ssd &&
     entry.amount > 0 && entry.amount <= total && /^https:\/\/[^\s]+$/i.test(entry.url)
   ) : undefined;
@@ -77,6 +82,11 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
   const selectedSsd = ssdOption?.capacity ?? installedSsd;
   const configuration = [selectedRam && `${selectedRam} RAM`, selectedSsd && `${selectedSsd} SSD`].filter(Boolean).join(", ");
   const message = `Hello iPro Technologies, I’d like to enquire about the ${product.brand} ${product.model} (listing ${product.id})${configuration ? ` with ${configuration}` : ""}, listed at ${offer(total)}. Is it available to book?`;
+
+  function resetConfiguration() {
+    setSelection(includedConfiguration);
+    setCalculated(includedConfiguration);
+  }
 
   return (
     <div className="product-dialog-body">
@@ -111,7 +121,7 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
               <h3 id={`configuration-${product.id}`}>RAM and SSD options</h3>
               {!!upgrades?.ram?.length && (
                 <label>RAM
-                  <select value={ram} onChange={(event) => setRam(event.target.value)}>
+                  <select value={selection.ram} onChange={(event) => setSelection({ ...selection, ram: event.target.value })}>
                     <option value="">{installedRam} (included)</option>
                     {upgrades.ram.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
                   </select>
@@ -119,7 +129,7 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
               )}
               {!!upgrades?.ssd?.length && (
                 <label>SSD
-                  <select value={ssd} onChange={(event) => setSsd(event.target.value)}>
+                  <select value={selection.ssd} onChange={(event) => setSelection({ ...selection, ssd: event.target.value })}>
                     <option value="">{installedSsd} (included)</option>
                     {upgrades.ssd.map((option) => <option key={option.capacity} value={option.capacity}>{option.capacity} (+{offer(option.extraPrice)})</option>)}
                   </select>
@@ -127,6 +137,19 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
               )}
               {canUpgradeRam && !upgrades?.ram?.length && <p className="muted">RAM is upgradeable. Upgrade prices are pending confirmation.</p>}
               {installedSsd && !upgrades?.ssd?.length && <p className="muted">SSD upgrade availability and pricing are pending confirmation.</p>}
+              {hasUpgrades && (
+                <>
+                  <div className="actions">
+                    <button className="button button-primary" type="button" onClick={() => setCalculated(selection)}>Calculate total</button>
+                    <button className="button button-outline" type="button" onClick={resetConfiguration}>Reset</button>
+                  </div>
+                  <p role="status">
+                    {needsCalculation
+                      ? "Select Calculate total to price your choices."
+                      : <>Configuration total <strong>{offer(total)}</strong></>}
+                  </p>
+                </>
+              )}
             </section>
           )}
         </section>
@@ -134,14 +157,16 @@ function ProductDetailsBody({ product, enquiryUrl, callUrl, children }: DetailsP
 
       <section className="product-booking" aria-labelledby={`booking-${product.id}`}>
         <h3 id={`booking-${product.id}`}>Book or enquire</h3>
-        <p aria-live="polite">Configuration total <strong>{offer(total)}</strong></p>
-        {checkout ? (
+        {!hasUpgrades && <p>Configuration total <strong>{offer(total)}</strong></p>}
+        {needsCalculation ? (
+          <p className="muted">Calculate the total to check booking and send your chosen configuration on WhatsApp.</p>
+        ) : checkout ? (
           <p className="muted">{offer(checkout.amount)} advance · {offer(total - checkout.amount)} remaining. Review the booking terms at checkout.</p>
         ) : <p className="muted">Online advance booking is currently unavailable for this configuration.</p>}
         <div className="actions">
           {checkout && <a className="button button-primary" href={checkout.url}>Book with {offer(checkout.amount)} advance</a>}
           {callUrl && <a className="button button-outline" href={callUrl}>Call the store</a>}
-          {enquiryUrl && <a className="button button-outline" href={`${enquiryUrl}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Message on WhatsApp ↗</a>}
+          {enquiryUrl && !needsCalculation && <a className="button button-outline" href={`${enquiryUrl}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Message on WhatsApp ↗</a>}
         </div>
         {!callUrl && !enquiryUrl && <p className="muted">Store phone and WhatsApp details are pending confirmation.</p>}
       </section>

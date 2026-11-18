@@ -276,7 +276,7 @@ body:has(.product-dialog[open]) { overflow: hidden; }
 .product-configuration label { display: grid; gap: .3rem; font-weight: 600; }
 .product-configuration select { min-height: 2.75rem; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .4rem; }
 .product-booking { padding: .85rem; border: 1px solid var(--line); border-radius: .55rem; }
-.product-booking .actions { margin-top: .2rem; }
+.product-configuration .actions, .product-booking .actions { margin-top: .2rem; }
 .product-booking .actions:empty { display: none; }
 
 @media (max-width: 43rem) {
