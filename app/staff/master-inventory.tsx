@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MasterFilter } from "./master-filter";
 import { masterRecords, sourceColumns, type SourceFields } from "@/lib/master-inventory";
 
 const masterPath = "/admin?view=stock&section=all-details";
@@ -47,8 +48,13 @@ function onPage<T>(items: T[], requested?: string) {
   return { rows: items.slice((page - 1) * pageSize, page * pageSize), page, pages };
 }
 
-function url(params: Record<string, string>, anchor?: string) {
-  const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value));
+function url(params: Record<string, string | string[]>, anchor?: string) {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item) query.append(name, item);
+    }
+  }
   return masterPath + (query.size ? `&${query}` : "") + (anchor ? `#${anchor}` : "");
 }
 
@@ -58,14 +64,16 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
   const availableFilters = filters.map((filter) => {
     const values = [...new Set(records.map((record) => filterValue(record, filter)))].sort(names.compare);
     const requested = query[filter.name];
-    const value = typeof requested === "string" && requested ? requested.replace(/^v:/, "") : undefined;
-    return { filter, values, selected: value !== undefined && values.includes(value) ? value : undefined };
+    const chosen = new Set((Array.isArray(requested) ? requested : [requested])
+      .filter((value): value is string => Boolean(value))
+      .map((value) => value.replace(/^v:/, "")));
+    return { filter, values, selected: values.filter((value) => chosen.has(value)) };
   });
-  const activeFilters = availableFilters.filter(({ selected }) => selected !== undefined);
-  const selections = Object.fromEntries(activeFilters.map(({ filter, selected }) => [filter.name, `v:${selected}`]));
+  const activeFilters = availableFilters.filter(({ selected }) => selected.length);
+  const selections = Object.fromEntries(activeFilters.map(({ filter, selected }) => [filter.name, selected.map((value) => `v:${value}`)]));
   const matches = records.filter((record) => {
     const searchable = [record.token, record.serial, record.brand, record.fields?.Series, record.model].join(" ").toLowerCase();
-    return searchable.includes(term.toLowerCase()) && activeFilters.every(({ filter, selected }) => filterValue(record, filter) === selected);
+    return searchable.includes(term.toLowerCase()) && activeFilters.every(({ filter, selected }) => selected.includes(filterValue(record, filter)));
   });
   const visible = onPage(matches, query.masterPage);
 
@@ -81,20 +89,20 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
         <div className="staff-fields">
           <label>Find a token, serial or model<input type="search" name="token" defaultValue={term} maxLength={180} /></label>
           {availableFilters.filter(({ filter }) => filter.common).map(({ filter, values, selected }) => (
-            <FilterSelect key={filter.name} name={filter.name} label={filter.label} values={values} selected={selected} />
+            <MasterFilter key={filter.name} name={filter.name} label={filter.label} values={values} selected={selected} />
           ))}
         </div>
         <details open={activeFilters.some(({ filter }) => !filter.common) || undefined}>
           <summary>More filters</summary>
           <div className="staff-fields">
             {availableFilters.filter(({ filter }) => !filter.common).map(({ filter, values, selected }) => (
-              <FilterSelect key={filter.name} name={filter.name} label={filter.label} values={values} selected={selected} />
+              <MasterFilter key={filter.name} name={filter.name} label={filter.label} values={values} selected={selected} />
             ))}
           </div>
         </details>
         <div className="staff-actions">
           <button type="submit" className="button button-primary">Apply filters</button>
-          <Link href={masterPath} className="button button-outline">Clear filters</Link>
+          <a href={masterPath} className="button button-outline">Clear filters</a>
         </div>
       </form>
       <p className="section-copy">{matches.length} {matches.length === 1 ? "laptop" : "laptops"}{term || activeFilters.length ? ` of ${records.length}` : ""}</p>
@@ -119,17 +127,6 @@ export function MasterInventory({ query }: { query: MasterQuery }) {
       )}
       <Pagination page={visible.page} pages={visible.pages} link={(page) => url({ token: term, ...selections, masterPage: String(page) }, "master-register")} />
     </section>
-  );
-}
-
-function FilterSelect({ name, label, values, selected }: { name: FilterName; label: string; values: string[]; selected?: string }) {
-  return (
-    <label>{label}
-      <select name={name} defaultValue={selected === undefined ? "" : `v:${selected}`}>
-        <option value="">Any</option>
-        {values.map((value) => <option key={value} value={`v:${value}`}>{value.trim() || "Blank"}</option>)}
-      </select>
-    </label>
   );
 }
 

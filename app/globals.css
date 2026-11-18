@@ -346,6 +346,13 @@ body:has(.product-dialog[open]) { overflow: hidden; }
 
 .master-source-fields dd { white-space: pre-wrap; }
 .master-pagination { align-items: center; }
-.master-filters select { min-width: 0; }
+.master-filters .staff-fields { align-items: start; }
 .master-filters details > .staff-fields { margin-top: .55rem; }
 .master-filters > .staff-actions { margin-top: 0; }
+
+.master-filter { min-width: 0; border: 1px solid #adbed2; border-radius: .45rem; }
+.master-filter > summary { padding: .5rem .65rem; font-weight: 620; font-size: .88rem; }
+.master-filter-count { display: block; margin-left: .95rem; color: var(--muted); font-weight: 450; }
+.master-filter-options { max-height: 13rem; overflow: auto; padding: .3rem .65rem .5rem; border-top: 1px solid var(--line); }
+.master-filter-options label { display: flex; align-items: flex-start; gap: .45rem; padding-block: .25rem; font-weight: 450; overflow-wrap: anywhere; }
+.master-filter-options input { flex: 0 0 auto; margin-top: .12rem; }
