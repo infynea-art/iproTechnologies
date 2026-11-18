@@ -68,7 +68,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
         {can("stock") && <Link className={`button ${stockView ? "button-primary" : "button-outline"}`} href="/admin?view=stock">Stock</Link>}
         {managesAdmins && <Link className={`button ${accessView ? "button-primary" : "button-outline"}`} href="/admin?view=access">Admin access</Link>}
       </nav>
-      {accessView ? <AccessPanel /> : stockView ? <StockWorkspace items={items} brand={brand} model={model} section={section} group={group} staffId={staff.id} masterQuery={masterQuery} /> : (
+      {accessView ? <AccessPanel /> : stockView ? <StockWorkspace items={items} brand={brand} model={model} section={section} group={group} masterQuery={masterQuery} /> : (
         <>
           <div className="staff-totals">
             <div className="staff-card"><span>Listings</span><strong>{items.length}</strong></div>

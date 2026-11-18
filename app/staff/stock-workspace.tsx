@@ -48,8 +48,8 @@ function inGroup(listing: Listing, group: string) {
   return family === "laptops" && listing.product.brand.toLowerCase() === group;
 }
 
-export function StockWorkspace({ items, brand, model, section, group, staffId, masterQuery }: {
-  items: Listing[]; brand?: string; model?: string; section?: string; group?: string; staffId: number; masterQuery: MasterQuery;
+export function StockWorkspace({ items, brand, model, section, group, masterQuery }: {
+  items: Listing[]; brand?: string; model?: string; section?: string; group?: string; masterQuery: MasterQuery;
 }) {
   const activeSection = sections.find(([value]) => value === section)?.[0] ?? "in-out";
   const groups = activeSection === "in-out" ? entryGroups
@@ -118,7 +118,7 @@ export function StockWorkspace({ items, brand, model, section, group, staffId, m
           <TransactionHistory listings={filtered} />
         </section>
       )}
-      {showMaster && <MasterInventory staffId={staffId} query={masterQuery} />}
+      {showMaster && <MasterInventory query={masterQuery} />}
       {linked && <UnitRegister key={href + title} listings={filtered} selected={listings} brand={selectedBrand} model={selectedModel} token={masterQuery.token} />}
     </div>
   );

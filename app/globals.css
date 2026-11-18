@@ -344,8 +344,6 @@ body:has(.product-dialog[open]) { overflow: hidden; }
 .staff-stock-specs { margin-top: .35rem; font-weight: 450; }
 .staff-stock-specs dl { min-width: min(13rem, 68vw); margin-top: .4rem; }
 
-.master-header-guide { margin-top: .8rem; }
-.master-header-guide p { color: var(--muted); margin-top: .35rem; }
 .master-search { grid-template-columns: minmax(0, 24rem) minmax(0, 12rem) auto; }
 .master-search select { min-height: 2.65rem; border: 1px solid #adbed2; border-radius: .45rem; padding: .5rem .65rem; }
 .master-source-fields dd { white-space: pre-wrap; }

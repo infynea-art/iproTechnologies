@@ -1,15 +1,11 @@
 import Link from "next/link";
-import { inventoryState, masterRecords, readImport, sourceColumns, type SourceFields } from "@/lib/master-inventory";
-import { ActionForm, Submit } from "./action-form";
-import { confirmMasterInventory, uploadMasterInventory } from "./master-actions";
+import { masterRecords, sourceColumns, type SourceFields } from "@/lib/master-inventory";
 
 const masterPath = "/admin?view=stock&section=all-details";
 const pageSize = 25;
 const names = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base" });
 
 export type MasterQuery = {
-  import?: string;
-  importPage?: string;
   masterPage?: string;
   token?: string;
   status?: string;
@@ -28,85 +24,7 @@ function url(params: Record<string, string>, anchor?: string) {
   return masterPath + (query.size ? `&${query}` : "") + (anchor ? `#${anchor}` : "");
 }
 
-export function MasterInventory({ staffId, query }: { staffId: number; query: MasterQuery }) {
-  const importId = typeof query.import === "string" ? query.import : "";
-  const staged = /^[a-f0-9-]{36}$/.test(importId) ? readImport(importId, staffId) : undefined;
-  return (
-    <>
-      <section className="staff-card">
-        <h2>Import All Details</h2>
-        <p className="section-copy">Upload an Excel workbook or a UTF-8 CSV, TSV, or TXT export with the 23 All Details columns.</p>
-        <ActionForm key={importId} action={uploadMasterInventory}>
-          <label>Spreadsheet<input type="file" name="spreadsheet" accept=".xlsx,.csv,.tsv,.txt" required /></label>
-          <Submit>Validate and preview</Submit>
-        </ActionForm>
-        <details className="master-header-guide">
-          <summary>Required column headers</summary>
-          <p>{sourceColumns.join(" · ")}</p>
-        </details>
-      </section>
-      {staged ? <ImportReview id={importId} staged={staged} requested={query.importPage} />
-        : importId && <p className="staff-error" role="alert">This import preview is unavailable. Upload the spreadsheet again.</p>}
-      <MasterRegister query={query} />
-    </>
-  );
-}
-
-function ImportReview({ id, staged, requested }: {
-  id: string;
-  staged: NonNullable<ReturnType<typeof readImport>>;
-  requested?: string;
-}) {
-  const summary = staged.summary;
-  const rows = staged.rows ?? [];
-  const counts = { ready: 0, existing: 0, duplicate: 0, invalid: 0 };
-  for (const row of rows) counts[row.disposition]++;
-  const sorted = [...rows].sort((a, b) => Number(a.disposition === "ready") - Number(b.disposition === "ready") || a.row - b.row);
-  const preview = onPage(sorted, requested);
-  const labels = { ready: "Ready", existing: "Existing token", duplicate: "Duplicate in upload", invalid: "Invalid" } as const;
-  return (
-    <section className="staff-card" id="import-review">
-      <h2>{summary ? "Import summary" : "Import preview"}</h2>
-      <p className="section-copy">{staged.name}</p>
-      <dl className="staff-balances master-import-counts">
-        <div><dt>Data rows</dt><dd>{summary?.total ?? rows.length}</dd></div>
-        <div className="stock-total"><dt>{summary ? "Imported" : "Ready to import"}</dt><dd>{summary?.imported ?? counts.ready}</dd></div>
-        <div><dt>Existing tokens</dt><dd>{summary?.existing ?? counts.existing}</dd></div>
-        <div><dt>Duplicate rows</dt><dd>{summary?.duplicate ?? counts.duplicate}</dd></div>
-        <div><dt>Invalid rows</dt><dd>{summary?.invalid ?? counts.invalid}</dd></div>
-      </dl>
-      {summary ? (
-        <p className="section-copy">Import complete. Existing records were kept.</p>
-      ) : (
-        <>
-          <p className="section-copy">Review the rows before confirming. Existing tokens, duplicate rows, and invalid rows will be skipped.</p>
-          {counts.ready > 0 ? (
-            <ActionForm action={confirmMasterInventory.bind(null, id)}>
-              <Submit>{`Import ${counts.ready} new ${counts.ready === 1 ? "record" : "records"}`}</Submit>
-            </ActionForm>
-          ) : <p className="section-copy">There are no new records ready to import.</p>}
-          <div className="staff-table-wrap" role="region" tabIndex={0} aria-label="Spreadsheet validation">
-            <table className="staff-transaction-table">
-              <thead><tr><th scope="col">Sheet row</th><th scope="col">Token</th><th scope="col">Model</th><th scope="col">Validation</th><th scope="col">Original fields</th></tr></thead>
-              <tbody>{preview.rows.map((row) => (
-                <tr key={row.row}>
-                  <th scope="row">{row.row}</th>
-                  <td>{row.token || "—"}</td>
-                  <td>{[row.fields?.Brand, row.fields?.Series, row.fields?.Model].filter(Boolean).join(" ") || "—"}</td>
-                  <td>{labels[row.disposition]}{row.error && <div className="muted">{row.error}</div>}</td>
-                  <td>{row.fields ? <OriginalFields fields={row.fields} preview /> : "—"}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-          <Pagination page={preview.page} pages={preview.pages} link={(page) => url({ import: id, importPage: String(page) }, "import-review")} />
-        </>
-      )}
-    </section>
-  );
-}
-
-function MasterRegister({ query }: { query: MasterQuery }) {
+export function MasterInventory({ query }: { query: MasterQuery }) {
   const records = masterRecords().sort((a, b) => names.compare(a.token, b.token));
   const term = typeof query.token === "string" ? query.token.trim().slice(0, 180) : "";
   const statuses = [...new Set(records.flatMap(({ status }) => status ? [status] : []))].sort(names.compare);
@@ -156,12 +74,10 @@ function MasterRegister({ query }: { query: MasterQuery }) {
   );
 }
 
-function OriginalFields({ fields, preview = false }: { fields: SourceFields; preview?: boolean }) {
-  const state = preview ? inventoryState(fields) : undefined;
+function OriginalFields({ fields }: { fields: SourceFields }) {
   return (
     <details>
       <summary>View all 23 fields</summary>
-      {state && <p>Physical location {state.physicalLocation ?? "—"} · Status {state.status ?? "—"}</p>}
       <dl className="specs master-source-fields">
         {sourceColumns.map((column) => <div key={column}><dt>{column}</dt><dd>{fields[column] || <span className="muted">Blank</span>}</dd></div>)}
       </dl>
