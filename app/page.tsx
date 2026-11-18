@@ -18,7 +18,7 @@ const questions = [
     answer: "Match the monitor’s inputs to your computer’s outputs, such as HDMI, DisplayPort or VGA. Check whether a stand is included and whether you need an adapter. Some listings show USB-C power delivery if you want to charge a compatible laptop from the display.",
   },
   {
-    question: "What should I ask about a refurbished device?",
+    question: "What should I ask about a used laptop?",
     answer: "Ask for photos of the specific unit, what’s included, and which warranty or return terms apply. For a laptop, ask about battery health and whether the charger is included. Quote the model and configuration so the store can identify the right listing.",
   },
   {
@@ -64,9 +64,9 @@ export default function HomePage() {
         <section id="home" className="hero" aria-labelledby="hero-title">
           <div className="content-width hero-inner">
             <div>
-              <p className="eyebrow"><span aria-hidden="true" /> Refurbished technology in Bangalore</p>
-              <h1 id="hero-title">Refurbished business<br className="wide-break" /> laptops &amp; more</h1>
-              <p className="hero-copy">Compare prices, condition and specs for quality-tested laptops, desktops, monitors and accessories before you enquire.</p>
+              <p className="eyebrow"><span aria-hidden="true" /> Bangalore, Karnataka</p>
+              <h1 id="hero-title">Used laptops &amp; more</h1>
+              <p className="hero-copy">Compare prices, condition and specs for quality-tested used laptops, desktops, monitors and accessories before you enquire.</p>
               <div className="actions">
                 <a className="button button-primary" href="#catalogue">Browse catalogue <span aria-hidden="true">↓</span></a>
                 <a className="button button-outline" href="#buying-guide">Read the buying guide</a>
@@ -105,7 +105,7 @@ export default function HomePage() {
         <section className="content-width section guide" id="buying-guide" aria-labelledby="guide-title">
           <div>
             <h2 id="guide-title">Buying guide</h2>
-            <p className="section-copy">What to compare and what to ask before you buy refurbished.</p>
+            <p className="section-copy">What to compare and what to ask before you buy a used laptop or other equipment.</p>
           </div>
           <div className="questions">
             {questions.map(({ question, answer }) => (
@@ -122,7 +122,7 @@ export default function HomePage() {
         <div className="content-width footer-inner">
           <div>
             <a className="brand" href="#home"><span className="brand-mark" aria-hidden="true">iP</span>iPro Technologies</a>
-            <p className="section-copy">Refurbished business technology in Bangalore, Karnataka.</p>
+            <p className="section-copy">Used laptops and business equipment in Bangalore, Karnataka.</p>
           </div>
           <div>
             <h2>Store enquiries</h2>

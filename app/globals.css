@@ -17,7 +17,11 @@ body {
 
 :focus-visible { outline: 3px solid #3268cc; outline-offset: 4px; }
 [id] { scroll-margin-top: 8.5rem; }
-.content-width { width: min(100% - 2.5rem, 74rem); margin-inline: auto; }
+.content-width {
+  --gutter: clamp(1.5rem, 5vw, 4.5rem);
+  width: min(70rem, 100% - var(--gutter) - var(--gutter));
+  margin-inline: auto;
+}
 .muted, .section-copy { color: var(--muted); }
 .section-copy { max-width: 42rem; margin-top: .65rem; line-height: 1.65; }
 .section { padding-block: clamp(2.5rem, 6vw, 5rem); }
@@ -75,7 +79,7 @@ h2 { font-size: clamp(1.65rem, 3.2vw, 2.35rem); font-weight: 690; letter-spacing
 .button-outline:hover { background: #edf4ff; border-color: #9bb8eb; }
 
 .hero { background: linear-gradient(113deg, #f6f9fd 20%, #edf4ff 100%); border-bottom: 1px solid var(--line); }
-.hero-inner { display: grid; grid-template-columns: 1.16fr 1fr; gap: 2rem; align-items: center; padding-block: clamp(2.5rem, 6vw, 5.75rem); }
+.hero-inner { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); gap: 2rem; align-items: center; padding-block: clamp(2.5rem, 6vw, 5.75rem); }
 .eyebrow { display: flex; align-items: center; gap: .55rem; color: var(--blue); font-size: .85rem; font-weight: 650; }
 .eyebrow span { width: .46rem; height: .46rem; border-radius: 50%; background: currentColor; }
 .hero h1 { margin-top: .9rem; font-size: clamp(2.3rem, 5vw, 4.5rem); font-weight: 720; letter-spacing: -.063em; line-height: 1.04; }
@@ -84,6 +88,7 @@ h2 { font-size: clamp(1.65rem, 3.2vw, 2.35rem); font-weight: 690; letter-spacing
 
 .hero-art {
   display: grid;
+  width: 100%;
   min-height: 17rem;
   aspect-ratio: 1.45;
   place-items: center;
@@ -175,7 +180,6 @@ summary { cursor: pointer; }
 @media (max-width: 63rem) {
   .header-contact { display: none; }
   .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .wide-break { display: none; }
 }
 
 @media (max-width: 44rem) {
@@ -188,7 +192,6 @@ summary { cursor: pointer; }
 }
 
 @media (max-width: 33rem) {
-  .content-width { width: calc(100% - 2rem); }
   .product-grid { grid-template-columns: 1fr; }
   .catalogue-tools label { width: 100%; }
 }

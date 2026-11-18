@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "iPro Technologies | Refurbished Business Technology in Bangalore",
-  description: "Browse refurbished laptops, desktops, monitors and accessories in Bangalore. Compare prices, specifications and listed availability.",
+  title: "iPro Technologies | Used Laptops in Bangalore",
+  description: "Browse used laptops, desktops, monitors and accessories in Bangalore. Compare prices, specifications and listed availability.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
