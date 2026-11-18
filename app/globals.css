@@ -45,18 +45,8 @@ h2 { font-size: clamp(1.65rem, 3.2vw, 2.35rem); font-weight: 690; letter-spacing
   background: #fff;
 }
 .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.65rem; }
-.brand { display: inline-flex; align-items: center; gap: .65rem; font-weight: 720; white-space: nowrap; }
-.brand-mark {
-  display: grid;
-  width: 2.2rem;
-  height: 2.2rem;
-  place-items: center;
-  border-radius: .65rem;
-  background: var(--blue);
-  color: #fff;
-  font-weight: 750;
-  font-size: .85rem;
-}
+.brand { display: inline-flex; flex-shrink: 0; }
+.brand img { width: clamp(8rem, 17vw, 10rem); height: auto; }
 .primary-nav { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .45rem; }
 .primary-nav a { padding: .5rem .65rem; color: var(--muted); font-size: .92rem; font-weight: 550; border-radius: .5rem; }
 .primary-nav a:hover { color: var(--blue); background: var(--soft); }

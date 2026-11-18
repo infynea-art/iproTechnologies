@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { Catalog } from "./catalog";
 import { products, type CategoryId } from "@/lib/products";
 
@@ -27,6 +28,14 @@ const questions = [
   },
 ];
 
+function BrandLink() {
+  return (
+    <a className="brand" href="#home" data-reset-search>
+      <Image src="/ipro-technologies-logo.webp" alt="iPro Technologies" width={600} height={249} loading="eager" unoptimized />
+    </a>
+  );
+}
+
 function StoreLink({ className }: { className: string }) {
   return (
     <a className={className} href="#contact" data-reset-search>
@@ -48,10 +57,7 @@ export default function HomePage() {
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="site-header">
         <div className="content-width header-inner">
-          <a className="brand" href="#home" data-reset-search>
-            <span className="brand-mark" aria-hidden="true">iP</span>
-            iPro Technologies
-          </a>
+          <BrandLink />
           <nav className="primary-nav" aria-label="Main navigation">
             <a href="#categories" data-reset-search>Categories</a>
             <a href="#catalogue" data-reset-search>Catalogue</a>
@@ -123,7 +129,7 @@ export default function HomePage() {
       <footer className="footer" id="contact">
         <div className="content-width footer-inner">
           <div>
-            <a className="brand" href="#home" data-reset-search><span className="brand-mark" aria-hidden="true">iP</span>iPro Technologies</a>
+            <BrandLink />
             <p className="section-copy">Used laptops and business equipment in Bangalore, Karnataka.</p>
           </div>
           <div>
