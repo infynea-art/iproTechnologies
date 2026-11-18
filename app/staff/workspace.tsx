@@ -36,7 +36,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
   const staff = await currentStaff();
   if (!staff) {
     return (
-      <section className="staff-card staff-signin">
+      <section className="content-width staff-card staff-signin">
         <h1>Admin login</h1>
         <ActionForm action={signIn}>
           <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
@@ -56,10 +56,9 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
   const managesAdmins = canManageAdmins(staff);
   const accessView = managesAdmins && view === "access";
   const stockView = can("stock") && view === "stock";
-  const fullWidth = stockView && section === "all-details";
 
   return (
-    <div className={`content-width staff-workspace${fullWidth ? " staff-workspace-full" : ""}`}>
+    <div className="content-width staff-workspace">
       <div className="staff-title">
         <div><h1>Admin workspace</h1><p className="muted">{staff.email}</p></div>
         <form action={signOut}><button type="submit" className="button button-outline">Sign out</button></form>
