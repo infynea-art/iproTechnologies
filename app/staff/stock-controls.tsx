@@ -4,16 +4,17 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 
-export function StockFilters({ brands, brand, model }: {
+export function StockFilters({ brands, brand, model, href }: {
   brands: { name: string; models: string[] }[];
   brand: string;
   model: string;
+  href: string;
 }) {
   const router = useRouter();
   const models = brands.find(({ name }) => name === brand)?.models ?? [];
 
   function changeSelection(nextBrand: string, nextModel?: string) {
-    const query = new URLSearchParams({ view: "stock" });
+    const query = new URLSearchParams(href.split("?")[1]);
     if (nextBrand) query.set("brand", nextBrand);
     if (nextModel) query.set("model", nextModel);
     router.push(`/admin?${query}`, { scroll: false });
@@ -37,8 +38,8 @@ export function StockFilters({ brands, brand, model }: {
   );
 }
 
-export function TransactionFields({ locations }: { locations: readonly string[] }) {
-  const [type, setType] = useState("sale");
+export function TransactionFields({ locations, components = false }: { locations: readonly string[]; components?: boolean }) {
+  const [type, setType] = useState(components ? "receive" : "sale");
   const isSale = type === "sale";
   const stockOut = isSale || type === "dispatch";
   const { pending } = useFormStatus();
@@ -48,8 +49,8 @@ export function TransactionFields({ locations }: { locations: readonly string[] 
       <div className="staff-fields">
         <label>Transaction type<select name="movement" value={type} onChange={(event) => setType(event.target.value)}>
           <option value="sale">Sale (stock out)</option>
-          <option value="receive">Receive stock</option>
-          <option value="dispatch">Other stock out</option>
+          <option value="receive">{components ? "Receive or remove part (stock in)" : "Receive stock"}</option>
+          <option value="dispatch">{components ? "Install or issue part (stock out)" : "Other stock out"}</option>
           <option value="transfer">Transfer stock</option>
         </select></label>
         {type !== "receive" && <LocationField name="source" label="From location" locations={locations} />}
@@ -67,8 +68,15 @@ export function TransactionFields({ locations }: { locations: readonly string[] 
           <label>Payment reference<input name="payment reference" maxLength={180} /></label>
         </div>
       )}
+      {components && (
+        <div className="staff-fields">
+          <label>Related laptop token<input name="laptop token" maxLength={180} /></label>
+          <label>Current or previous component<input name="previous component" maxLength={500} /></label>
+          <label>Replacement, source or destination<input name="component context" maxLength={500} /></label>
+        </div>
+      )}
       <div className="staff-fields">
-        <label>Token numbers<input name="token" maxLength={500} /></label>
+        <label>Token numbers<input name="token" maxLength={500} placeholder="Separate multiple tokens with commas" /></label>
         <label>Serial numbers<input name="serial numbers" maxLength={1000} /></label>
         <label>Reference<input name="reference" maxLength={500} /></label>
         <label>Remarks<input name="remarks" maxLength={500} /></label>

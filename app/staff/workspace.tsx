@@ -8,9 +8,10 @@ import type { Product } from "@/lib/products";
 import { ActionForm, Submit } from "./action-form";
 import { createListing, editMedia, saveAdmin, saveListing, signIn, signOut, updateMedia } from "./actions";
 
+import { componentType } from "@/lib/stock-family";
 import { StockPanel, StockWorkspace } from "./stock-workspace";
 
-type Query = Promise<{ listing?: string; q?: string; view?: string; brand?: string; model?: string }>;
+type Query = Promise<{ listing?: string; q?: string; view?: string; brand?: string; model?: string; section?: string; group?: string; token?: string }>;
 
 export function StaffWorkspace({ searchParams }: { searchParams: Query }) {
   return (
@@ -43,7 +44,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
     );
   }
 
-  const { listing, q, view, brand, model } = await searchParams;
+  const { listing, q, view, brand, model, section, group, token } = await searchParams;
   const can = (permission: Permission) => hasPermission(staff, permission);
   const items = listInventory();
   const term = typeof q === "string" ? q.slice(0, 200) : "";
@@ -64,7 +65,7 @@ async function StaffContent({ searchParams }: { searchParams: Query }) {
         {can("stock") && <Link className={`button ${stockView ? "button-primary" : "button-outline"}`} href="/admin?view=stock">Stock</Link>}
         {managesAdmins && <Link className={`button ${accessView ? "button-primary" : "button-outline"}`} href="/admin?view=access">Admin access</Link>}
       </nav>
-      {accessView ? <AccessPanel /> : stockView ? <StockWorkspace items={items} brand={brand} model={model} /> : (
+      {accessView ? <AccessPanel /> : stockView ? <StockWorkspace items={items} brand={brand} model={model} section={section} group={group} token={token} /> : (
         <>
           <div className="staff-totals">
             <div className="staff-card"><span>Listings</span><strong>{items.length}</strong></div>
@@ -121,12 +122,13 @@ const detailLabels = [
 const managedDetails = new Set(["Brand", "Condition", "Qty", "Offer price"]);
 
 function ListingFields({ product }: { product?: Product }) {
-  const details = product?.details.filter(({ label }) => !managedDetails.has(label)) ?? [];
+  const component = product && componentType(product);
+  const details = product?.details.filter(({ label }) => !managedDetails.has(label) && (!component || label !== "Category")) ?? [];
   const fields = Array.from(new Set([...detailLabels, ...details.map(({ label }) => label)]));
   return (
     <>
       <div className="staff-fields">
-        <label>Category<select name="category" defaultValue={product?.category ?? "laptops"}>{Object.entries(inventoryCategories).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label>Category<select name="category" defaultValue={component?.toLowerCase() ?? product?.category ?? "laptops"}>{Object.entries(inventoryCategories).map(([id, name]) => <option key={id} value={id}>{name}</option>)}<option value="ram">RAM component</option><option value="ssd">SSD component</option></select></label>
         <label>Brand<input name="brand" defaultValue={product?.brand} maxLength={180} required /></label>
         <label>Listing model<input name="model" defaultValue={product?.model} maxLength={180} required /></label>
         <label>Condition<select name="condition" defaultValue={product?.condition ?? ""}>{["", "Excellent", "Good", "Fair", "Service", "Faulty", "For Circle"].map((condition) => <option key={condition} value={condition}>{condition || "Unspecified"}</option>)}</select></label>

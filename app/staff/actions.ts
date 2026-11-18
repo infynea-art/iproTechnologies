@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import sharp from "sharp";
 import { authenticate, canManageAdmins, currentStaff, endSession, hasPermission, permissions, type Permission } from "@/lib/staff-access";
-import { emptyBalances, getListing, inventoryCategories, inventoryDb, locations, type Location, type MovementProduct } from "@/lib/inventory";
+import { emptyBalances, getListing, inventoryCategories, inventoryDb, isComponent, locations, productSnapshot, type InventoryUnit, type Location } from "@/lib/inventory";
 import { hashPassword, staffDb, transact } from "@/lib/staff-db.mjs";
 import type { Product } from "@/lib/products";
 import type { ProductOptions } from "@/lib/product-options";
@@ -78,7 +78,9 @@ export async function signOut() {
 }
 
 function listingDetails(data: FormData) {
-  const category = text(data, "category") as Product["category"];
+  const stockCategory = text(data, "category");
+  const component = stockCategory === "ram" || stockCategory === "ssd" ? stockCategory.toUpperCase() : null;
+  const category = (component ? "accessories" : stockCategory) as Product["category"];
   const brand = text(data, "brand");
   const model = text(data, "model");
   const summary = text(data, "summary", 500);
@@ -100,6 +102,7 @@ function listingDetails(data: FormData) {
     if (separator < 1 || label.length > 100 || !value || value.length > 500) throw new FormError("Enter each specification as Label = Value.");
     if (!["Brand", "Condition", "Qty", "Offer price"].includes(label)) details.set(label, value);
   }
+  if (component) details.set("Category", component);
   details.set("Brand", brand);
   if (condition) details.set("Condition", condition);
   const specs = [...details.entries()].filter(([label]) => ["Processor", "RAM", "SSD", "Graphics"].includes(label)).map(([, value]) => value);
@@ -182,6 +185,81 @@ export async function saveListing(id: string, section: "details" | "prices" | "p
   }
 }
 
+function trackedAt(id: string, location: Location) {
+  return Number(inventoryDb().prepare("SELECT count(*) AS total FROM inventory_units WHERE product_id = ? AND location = ?").get(id, location)?.total ?? 0);
+}
+
+function unitByToken(token: string) {
+  return inventoryDb().prepare("SELECT * FROM inventory_units WHERE token = ?").get(token) as InventoryUnit | undefined;
+}
+
+function applyTrackedMovement(id: string, source: Location | null, destination: Location | null, sourceBalance: number, quantity: number, action: string, tokenText: string, serialText: string) {
+  const tokens = tokenText.split(",").map((value) => value.trim()).filter(Boolean);
+  const serials = serialText.split(",").map((value) => value.trim());
+  if (tokens.some((token) => token.length > 100) || tokens.length > quantity || new Set(tokens.map((token) => token.toLowerCase())).size !== tokens.length) {
+    throw new FormError("Use a unique token for each tracked unit. The token count cannot exceed the transaction quantity.");
+  }
+  if (tokens.length && serialText && serials.length !== tokens.length) throw new FormError("Enter one serial number per token, in the same order.");
+  const units = tokens.map(unitByToken);
+  for (const unit of units) {
+    if (unit && (unit.product_id !== id || unit.location !== source)) {
+      throw new FormError(`Token ${unit.token} does not belong to this listing and source location.`);
+    }
+  }
+  if (source && quantity - units.filter(Boolean).length > sourceBalance - trackedAt(id, source)) {
+    throw new FormError("Enter the token numbers of the tracked units included in this transaction.");
+  }
+  const status = destination ? "On hand" : action === "sale" ? "Sold" : "Dispatched";
+  const save = inventoryDb().prepare(`
+    INSERT INTO inventory_units (token, product_id, serial, location, status, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(token) DO UPDATE SET serial = excluded.serial, location = excluded.location,
+      status = excluded.status, updated_at = excluded.updated_at
+  `);
+  tokens.forEach((token, index) => save.run(token, id, serials[index] || units[index]?.serial || "", destination, status, Date.now()));
+  const recordedSerials = tokens.map((_, index) => serials[index] || units[index]?.serial || "");
+  return { tokens: tokens.join(", "), serials: recordedSerials.some(Boolean) ? recordedSerials.join(", ") : tokens.length ? "" : serialText };
+}
+
+export async function saveUnit(ids: string[], existingToken: string | null, _state: ActionState, data: FormData): Promise<ActionState> {
+  try {
+    await requirePermission("stock");
+    const token = existingToken ?? text(data, "unit token", 100);
+    if (!token || token.includes(",")) throw new FormError("Enter one token number without commas.");
+    const serial = text(data, "unit serial", 180);
+    const remarks = text(data, "unit remarks", 1000);
+    const saleBetween = text(data, "sale between");
+    const price = (key: string) => {
+      const raw = text(data, key);
+      return raw ? integer(raw, 0) : null;
+    };
+    const prices = [price("unit final price"), price("circle price"), price("circle final price")] as const;
+    const db = inventoryDb();
+    transact(() => {
+      const current = unitByToken(token);
+      const selectedId = ids.length === 1 ? ids[0] : text(data, "unit listing");
+      if (existingToken) {
+        if (!current || !ids.includes(current.product_id)) throw new FormError("Token not found in this selection.");
+        db.prepare(`UPDATE inventory_units SET serial = ?, remarks = ?, final_price = ?, circle_price = ?,
+          circle_final_price = ?, sale_between = ?, updated_at = ? WHERE token = ?`).run(serial, remarks, ...prices, saleBetween, Date.now(), token);
+        return;
+      }
+      if (current) throw new FormError("That token number is already assigned.");
+      if (!ids.includes(selectedId)) throw new FormError("Choose a listing variant.");
+      const listing = getListing(selectedId);
+      if (!listing) throw new FormError("Listing not found.");
+      const at = location(data, "unit location");
+      if (trackedAt(selectedId, at) >= listing.balances[at]) throw new FormError("There are no unassigned units at this location for that variant.");
+      db.prepare(`INSERT INTO inventory_units (token, product_id, serial, location, status, remarks, final_price,
+        circle_price, circle_final_price, sale_between, updated_at) VALUES (?, ?, ?, ?, 'On hand', ?, ?, ?, ?, ?, ?)`
+      ).run(token, selectedId, serial, at, remarks, ...prices, saleBetween, Date.now());
+    });
+    revalidatePath("/admin");
+    return { success: true, message: existingToken ? "Token details saved." : "Token assigned to an existing unit." };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 export async function moveStock(listingIds: string[], _state: ActionState, data: FormData): Promise<ActionState> {
   try {
     const staff = await requirePermission("stock");
@@ -215,6 +293,9 @@ export async function moveStock(listingIds: string[], _state: ActionState, data:
     const finalPriceText = stockOut ? text(data, "final price") : "";
     const finalPrice = finalPriceText ? integer(finalPriceText, 0) : null;
     const paymentDetails = stockOut ? text(data, "payment details", 500) : "";
+    const laptopToken = text(data, "laptop token");
+    const previousComponent = text(data, "previous component", 500);
+    const componentContext = text(data, "component context", 500);
     const requestId = text(data, "request");
     if (!/^[a-f0-9-]{36}$/.test(requestId)) throw new FormError("Reload the stock form and try again.");
     const db = inventoryDb();
@@ -224,18 +305,19 @@ export async function moveStock(listingIds: string[], _state: ActionState, data:
       if (db.prepare("SELECT 1 FROM movements WHERE request_id = ?").get(requestId)) return;
       const balances = listing.balances;
       if (source && balances[source] < quantity) throw new FormError("The source location has insufficient stock.");
+      const tracked = applyTrackedMovement(id, source, destination, source ? balances[source] : 0, quantity, action, token, serialNumbers);
       if (source) balances[source] -= quantity;
       if (destination) balances[destination] += quantity;
       db.prepare("UPDATE inventory SET balances = ? WHERE id = ?").run(JSON.stringify(balances), id);
       const movement = db.prepare(`INSERT INTO movements (request_id, product_id, staff_id, recorded_at, quantity, source, destination, reference, notes)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(requestId, id, staff.id, Date.now(), quantity, source, destination, reference, notes);
-      const { brand, model, price, condition, details } = listing.product;
-      const snapshot: MovementProduct = {
-        brand, model, price, condition,
-        details: details.filter(({ label }) => !["Brand", "Condition", "Qty", "Offer price"].includes(label)),
-      };
+      const snapshot = productSnapshot(listing.product);
       db.prepare(`INSERT INTO movement_records (movement_id, movement_type, product_snapshot, token, serial_numbers, remarks, final_price, payment_details)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(movement.lastInsertRowid, action, JSON.stringify(snapshot), token, serialNumbers, remarks, finalPrice, paymentDetails);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(movement.lastInsertRowid, action, JSON.stringify(snapshot), tracked.tokens, tracked.serials, remarks, finalPrice, paymentDetails);
+      if (isComponent(listing.product) && (laptopToken || previousComponent || componentContext)) {
+        db.prepare(`INSERT INTO movement_components (movement_id, laptop_token, previous_component, component_context)
+          VALUES (?, ?, ?, ?)`).run(movement.lastInsertRowid, laptopToken, previousComponent, componentContext);
+      }
       if (occurredOn || customer || phone || saleAmount !== null || paymentReference) {
         db.prepare(`INSERT INTO movement_details (movement_id, occurred_on, customer, phone, sale_amount, payment_reference)
           VALUES (?, ?, ?, ?, ?, ?)`).run(movement.lastInsertRowid, occurredOn, customer, phone, saleAmount, paymentReference);

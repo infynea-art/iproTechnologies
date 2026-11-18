@@ -1,6 +1,7 @@
 import "server-only";
 import { products, type Product } from "./products";
 import { staffDb, transact } from "./staff-db.mjs";
+import { stockFamily } from "./stock-family";
 
 export const locations = ["Warehouse", "Bangalore store", "Chennai store", "Other", "Unassigned"] as const;
 export type Location = (typeof locations)[number];
@@ -65,6 +66,7 @@ export type Movement = {
   sale_amount: number | null; payment_reference: string | null;
   movement_type: string | null; product_snapshot: string | null; token: string | null;
   serial_numbers: string | null; remarks: string | null; final_price: number | null; payment_details: string | null;
+  laptop_token: string | null; previous_component: string | null; component_context: string | null;
 };
 
 export function movementHistory(ids: string[]) {
@@ -72,11 +74,36 @@ export function movementHistory(ids: string[]) {
   return inventoryDb().prepare(`
     SELECT movements.id, product_id, recorded_at, quantity, source, destination, reference, notes, email,
       occurred_on, customer, phone, sale_amount, payment_reference,
-      movement_type, product_snapshot, token, serial_numbers, remarks, final_price, payment_details
+      movement_type, product_snapshot, movement_records.token, serial_numbers, movement_records.remarks, movement_records.final_price, payment_details,
+      laptop_token, previous_component, component_context
     FROM movements JOIN staff ON staff.id = staff_id
     LEFT JOIN movement_details ON movement_details.movement_id = movements.id
     LEFT JOIN movement_records ON movement_records.movement_id = movements.id
+    LEFT JOIN movement_components ON movement_components.movement_id = movements.id
     WHERE product_id IN (${ids.map(() => "?").join(", ")})
     ORDER BY movements.id DESC
   `).all(...ids) as Movement[];
+}
+
+
+export type InventoryUnit = {
+  token: string; product_id: string; serial: string; location: Location | null; status: string;
+  remarks: string; final_price: number | null; sale_between: string; circle_price: number | null; circle_final_price: number | null;
+};
+
+export function listUnits(ids: string[]) {
+  if (!ids.length) return [];
+  return inventoryDb().prepare(`
+    SELECT * FROM inventory_units WHERE product_id IN (${ids.map(() => "?").join(", ")})
+    ORDER BY token COLLATE NOCASE
+  `).all(...ids) as InventoryUnit[];
+}
+
+export function productSnapshot(product: Product): MovementProduct {
+  const { brand, model, price, condition, details } = product;
+  return { brand, model, price, condition, details: details.filter(({ label }) => !["Brand", "Condition", "Qty", "Offer price"].includes(label)) };
+}
+
+export function isComponent(product: Product) {
+  return stockFamily(product) === "components";
 }
