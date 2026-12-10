@@ -1,0 +1,147 @@
+.laptop-experience {
+  --laptop-panel: #9bb6eb0d;
+  --laptop-border: #9bb6eb35;
+  --laptop-muted: #bdc3ce;
+  --laptop-surface: #151923;
+  min-height: 100svh;
+  padding: clamp(1.3rem, 5vw, 4rem) max(20px, calc((100% - 80rem) / 2)) 3.5rem;
+  background: radial-gradient(ellipse at 20% 0%, #2b3447, transparent 48rem), #101114;
+  color: #fbfbfc;
+}
+
+
+.laptop-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-areas: "gallery overview";
+  align-items: center;
+  gap: clamp(1.3rem, 4vw, 3.5rem);
+}
+.laptop-overview { grid-area: overview; min-width: 0; }
+.laptop-overview .featured-badge { display: inline-block; margin-block: .5rem 0; }
+.laptop-overview h1 { margin: .35rem 0 .6rem; font-size: clamp(2.1rem, 5.7vw, 5.6rem); line-height: .98; letter-spacing: -.065em; overflow-wrap: anywhere; }
+.laptop-note { color: var(--laptop-muted); max-width: 62ch; line-height: 1.6; }
+.laptop-overview-facts { display: flex; flex-wrap: wrap; gap: .65rem 1.25rem; margin-top: .9rem; }
+.laptop-overview-facts dt, .laptop-overview-stores small { color: var(--laptop-muted); font-size: .83rem; }
+.laptop-overview-facts dd { font-size: 1.075rem; font-weight: 680; }
+.laptop-overview-facts > :first-child dd { font-size: 1.35rem; }
+.laptop-overview-stores, .laptop-store-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-top: .85rem; }
+.laptop-overview-stores li a { display: flex; align-items: start; gap: .4rem; height: 100%; padding: .55rem; border: 1px solid var(--laptop-border); border-radius: .8rem; background: var(--laptop-panel); }
+.laptop-overview-stores svg, .laptop-store-choice svg, .laptop-disclosure svg { color: var(--laptop-muted); flex: 0 0 auto; }
+.laptop-overview-stores strong, .laptop-overview-stores small { display: block; }
+
+.laptop-inspection { grid-area: gallery; min-width: 0; }
+.laptop-inspection-heading, .laptop-gallery-tools { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+.laptop-inspection-heading { margin-bottom: .45rem; }
+.laptop-inspection-heading h2 { font-size: 1.1rem; }
+.laptop-inspection-heading span, .laptop-gallery-tools { color: var(--laptop-muted); font-size: .85rem; }
+.laptop-gallery-track { display: grid; position: relative; grid-auto-flow: column; grid-auto-columns: 100%; overflow: auto hidden; scroll-snap-type: x mandatory; overscroll-behavior-inline: contain; border: 1px solid var(--laptop-border); border-radius: clamp(.85rem, 2vw, 1.6rem); background: var(--laptop-surface); scrollbar-width: thin; }
+.laptop-gallery-slide { position: relative; isolation: isolate; overflow: hidden; height: clamp(16rem, 54svh, 38rem); min-width: 0; scroll-snap-align: start; cursor: zoom-in; }
+.laptop-gallery-slide:focus-visible { outline-offset: -4px; }
+.laptop-image-fill { object-fit: cover; filter: blur(16px); transform: scale(1.12); opacity: .85; }
+.laptop-image-main { object-fit: contain; }
+.laptop-gallery-tools { margin-top: .45rem; }
+.laptop-gallery-arrows { display: flex; gap: .4rem; }
+.laptop-gallery-tools button { min-width: 2.75rem; padding-inline: .55rem; font-size: 1.2rem; }
+.laptop-gallery-arrows button:disabled { cursor: default; opacity: .38; }
+.laptop-thumbnails { flex-wrap: nowrap; overflow-x: auto; padding: .25rem 0; }
+.laptop-thumbnails button { flex: 0 0 auto; width: clamp(3rem, 7vw, 4.2rem); background: var(--laptop-panel); }
+.laptop-thumbnails button[aria-pressed=true] { border-color: #9bb6eb; }
+
+.laptop-photo-viewer {
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  background: #101114;
+  color: #fbfbfc;
+}
+.laptop-photo-viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.laptop-viewer-controls { display: flex; align-items: center; justify-content: space-between; gap: .4rem; padding: .65rem max(20px, env(safe-area-inset-right)) .65rem max(20px, env(safe-area-inset-left)); }
+.laptop-viewer-image { position: relative; min-height: 0; overflow: hidden; touch-action: none; }
+.laptop-viewer-image img { object-fit: contain; }
+.laptop-viewer-arrows { justify-content: center; margin: .55rem 0 max(.65rem, env(safe-area-inset-bottom)); }
+
+.laptop-panel { padding: clamp(.9rem, 2.1vw, 1.45rem); border: 1px solid var(--laptop-border); border-radius: 1rem; background: var(--laptop-panel); }
+.laptop-panel h2 { margin-bottom: .45rem; }
+.laptop-spec-section, .laptop-purchase, .laptop-detail-video, .laptop-assurance, .laptop-recommendations { margin-top: clamp(1.6rem, 4vw, 3.1rem); }
+.laptop-spec-section h2, .laptop-recommendations h2 { margin: .2rem 0 .75rem; }
+.laptop-disclosure { margin-block: .42rem; }
+.laptop-disclosure summary { display: flex; align-items: center; gap: .6rem; list-style: none; cursor: pointer; font-weight: 650; }
+.laptop-disclosure summary::-webkit-details-marker { display: none; }
+.laptop-disclosure summary::after { content: "+"; margin-inline-start: auto; color: var(--laptop-muted); font-size: 1.2rem; }
+.laptop-disclosure[open] summary::after { content: "−"; }
+.laptop-disclosure p { margin-top: .55rem; white-space: pre-wrap; }
+.laptop-disclosure .specs, .laptop-assurance .specs { margin: .6rem 0 0; }
+.laptop-experience .full-specs { background: var(--laptop-surface); color: inherit; }
+.laptop-experience .specs div { align-items: baseline; }
+.laptop-experience .specs dt { color: var(--laptop-muted); }
+.laptop-assurance > a { margin-top: .8rem; }
+
+.laptop-purchase { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: .8rem; align-items: start; }
+.laptop-purchase-content { display: grid; gap: .8rem; min-width: 0; }
+.laptop-purchase-summary { position: sticky; top: 5.25rem; }
+.laptop-upgrade-group { margin-top: .85rem; min-width: 0; }
+.laptop-upgrade-group legend { font-weight: 670; }
+.laptop-upgrade-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .45rem; margin-block: .35rem; }
+.laptop-store-choices { margin-top: .35rem; }
+.laptop-upgrade-options label, .laptop-store-choice label { position: relative; display: block; cursor: pointer; }
+.laptop-upgrade-options label input, .laptop-store-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.laptop-upgrade-card { display: grid; align-content: start; gap: .25rem; min-height: 100%; padding: .65rem 1.35rem .65rem .65rem; border: 1px solid var(--laptop-border); border-radius: .7rem; background: var(--laptop-panel); overflow-wrap: anywhere; }
+.laptop-upgrade-card > span { color: var(--laptop-muted); font-size: .83rem; }
+input:checked + .laptop-upgrade-card { border-color: #9bb6eb; box-shadow: 0 0 1rem #9bb6eb20; }
+input:checked + .laptop-upgrade-card::after { content: "✓"; position: absolute; inset: .45rem .5rem auto auto; color: inherit; }
+input:focus-visible + .laptop-upgrade-card { outline: 2px solid #9bb6eb; outline-offset: 2px; }
+.laptop-store-choice a { display: inline-block; margin-top: .25rem; color: var(--laptop-muted); font-size: .82rem; text-decoration: underline; }
+.laptop-price-lines { display: grid; gap: .4rem; margin-block: .7rem; }
+.laptop-price-lines > div { display: flex; gap: .5rem; justify-content: space-between; }
+.laptop-price-lines dd { white-space: nowrap; font-weight: 650; }
+.laptop-total { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .35rem; padding-top: .6rem; border-top: 1px solid var(--laptop-border); }
+.laptop-total strong, .laptop-purchase-bar strong { font-size: clamp(1.05rem, 2.6vw, 1.8rem); font-weight: 750; font-variant-numeric: tabular-nums; }
+.laptop-request-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; margin-top: .8rem; }
+.laptop-request-form label { display: grid; gap: .3rem; font-size: .85rem; }
+.laptop-request-form label input { width: 100%; min-width: 0; min-height: 2.75rem; border: 1px solid var(--laptop-border); border-radius: .6rem; background: var(--laptop-surface); padding: .45rem .6rem; color: inherit; }
+.laptop-request-form > :is(.actions, p) { grid-column: 1 / -1; margin: 0; }
+.laptop-purchase-bar { display: none; }
+
+.laptop-recommendations-track { display: grid; grid-auto-columns: min(72%, 17rem); grid-auto-flow: column; gap: .6rem; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-inline: contain; scrollbar-width: thin; padding: .2rem .2rem .7rem; }
+.laptop-recommendation { display: grid; gap: .3rem; align-content: start; scroll-snap-align: start; }
+.laptop-recommendation-photo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: .6rem; background: var(--laptop-surface); }
+.laptop-recommendation-photo img { object-fit: contain; }
+
+.laptop-experience-compact .laptop-gallery-slide { height: clamp(12rem, 39svh, 27rem); }
+.laptop-experience-compact .laptop-spec-section { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: .6rem; }
+.laptop-experience-compact .laptop-spec-section > h2 { grid-column: 1 / -1; margin-bottom: .15rem; }
+.laptop-experience-compact .laptop-spec-section > details { margin: 0; min-width: 0; }
+.laptop-more-specs { margin-top: .65rem; font-size: .85rem; }
+.laptop-more-specs > summary, .laptop-request-optional > summary { color: var(--laptop-muted); }
+.laptop-experience-compact .laptop-config-parts, .laptop-request-optional > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.laptop-request-optional { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
+.laptop-request-optional > div { margin-top: .5rem; }
+.laptop-experience-compact .laptop-purchase-summary > .laptop-note { margin-bottom: .5rem; }
+
+@media (max-width: 55rem) {
+  .laptop-hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: "overview" "gallery"; }
+  .laptop-gallery-slide { height: clamp(15rem, 49svh, 29rem); }
+  .laptop-experience-compact .laptop-spec-section { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 44rem) {
+  .laptop-purchase { display: flex; flex-direction: column; align-items: stretch; }
+  .laptop-purchase-summary { order: -1; position: static; }
+  .laptop-purchase-summary > .actions { display: none; }
+  .laptop-purchase-bar { display: flex; position: sticky; z-index: 4; bottom: 0; align-items: center; justify-content: space-between; gap: .4rem; margin-inline: -20px; padding: .45rem 12px max(.45rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--laptop-border); background: var(--laptop-surface); }
+  .laptop-purchase-bar .showroom-button { padding-inline: .55rem; font-size: .75rem; white-space: nowrap; }
+  .laptop-experience [id] { scroll-margin-top: 4.7rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .laptop-experience { animation: store-page-enter .3s ease-out both; }
+  .laptop-upgrade-card, .laptop-recommendation, .laptop-overview-stores a { transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease; }
+  .laptop-recommendation:hover, .laptop-overview-stores a:hover { border-color: #9bb6eb; }
+  .laptop-total strong { animation: store-page-enter .25s ease-out both; }
+  .laptop-disclosure[open] :is(dl, p) { animation: store-page-enter .24s ease-out both; }
+  .laptop-photo-viewer[open] { animation: storefront-fade .25s ease-out both; }
+}

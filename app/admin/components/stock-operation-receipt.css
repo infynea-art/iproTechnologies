@@ -1,0 +1,50 @@
+.stock-operation-menu { display: grid; gap: .75rem; }
+.stock-operation-bill { margin-block-start: .85rem; }
+.stock-operation-item-details { min-width: 0; padding: .5rem .65rem; }
+.admin-stock-in #receipt-editor { scroll-margin-top: calc(var(--admin-topbar-height) + 1rem); }
+.stock-operation-item-details .admin-token-details { grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); }
+
+@media screen {
+  .stock-operation-bill[data-screen-visible="false"] { display: none; }
+}
+
+@media print {
+  body:has(.stock-operation-bill) :is(.admin-stock-in,.admin-transfers) {
+    display: block;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+  }
+}
+
+.admin-token-details.receipt-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem 1.5rem;
+  margin: .55rem 0 .9rem;
+}
+.receipt-facts > div { min-width: min(6rem, 100%); }
+.receipt-token-links { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.receipt-units-table { margin-top: .55rem; }
+.receipt-units-table :is(th,td) { padding: .4rem .5rem; border-bottom: 1px solid var(--admin-line); }
+.receipt-units-table th:is(:first-child,:last-child) { width: 20%; }
+.receipt-units-table th, .receipt-units-table td:first-child a, .receipt-date-value {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.receipt-units-table table { table-layout: auto; }
+.receipt-expanded-row[hidden] { display: none !important; }
+.receipt-expanded-row > td { background: #f8fafc; }
+.receipt-item-toggle { margin-top: .2rem; }
+@media screen {
+  @container workspace-table (width >= 55rem) {
+    .receipt-configuration-table > table > thead th:nth-child(2) { width: 36%; }
+  }
+  @container workspace-table (width < 55rem) {
+    .receipt-configuration-table > table > tbody > .receipt-expanded-row { grid-template-columns: minmax(0,1fr); }
+    .receipt-units-table th { white-space: normal; overflow-wrap: normal; }
+  }
+}
+.receipt-units-table td:last-child a { white-space: nowrap; }
+.receipt-units-table .admin-token-details { margin: 0; gap: .25rem .65rem; }

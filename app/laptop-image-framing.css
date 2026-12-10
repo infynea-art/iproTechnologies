@@ -1,0 +1,43 @@
+.product-cover img,
+.product-gallery-image img,
+.scene-product img,
+.model-photo-frame img {
+  object-fit: cover;
+}
+
+.product-thumbnails img,
+.product-cover[data-product-photo] img,
+.product-gallery-image[data-product-photo] img,
+.model-gallery[data-product-photo] .model-photo-frame img {
+  object-fit: contain;
+  object-position: center;
+}
+
+.showroom .product-card .product-cover[data-product-photo] { aspect-ratio: 1; }
+.product-gallery-image[data-product-photo] { aspect-ratio: 4 / 5; max-height: 62svh; }
+.model-gallery[data-product-photo] { width: min(100%, 72rem, calc(58svh * 4 / 5)); }
+.model-gallery[data-product-photo] .model-photo { aspect-ratio: 4 / 5; }
+
+@media (hover: hover) and (pointer: fine) {
+  .showroom .product-card:hover .product-cover[data-product-photo] img { scale: 1; }
+}
+
+.scene-product,
+.showroom .product-cover,
+.model-photo {
+  aspect-ratio: 4 / 3;
+}
+
+.scene-product img,
+.showroom .product-cover img,
+.model-photo-frame img {
+  object-position: center 70%;
+}
+
+.model-gallery {
+  width: min(100%, 72rem, calc(53svh * 4 / 3));
+}
+
+@media (max-height: 32rem) {
+  .model-gallery { max-width: 44svh; }
+}

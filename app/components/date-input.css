@@ -1,0 +1,72 @@
+.date-input-field {
+  display: grid;
+  min-width: 0;
+  gap: .25rem;
+}
+
+.date-input-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  min-height: 2.75rem;
+  border: 1px solid var(--admin-line, var(--laptop-border, #d7e1ec));
+  border-radius: .45rem;
+  background: var(--laptop-surface, white);
+}
+.date-input-control:focus-within {
+  outline: 2px solid #3268cc;
+  outline-offset: 2px;
+}
+
+.date-input-field .date-input-control > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: .4rem .65rem;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-weight: 450;
+  outline: none;
+}
+
+.date-input-control .date-input-trigger {
+  display: grid;
+  width: 2.35rem;
+  min-height: 0;
+  margin: .15rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: .3rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.date-input-control .date-input-trigger:hover { background: #edf4ff; }
+.date-input-control .date-input-trigger:focus-visible { outline-offset: -2px; }
+.date-input-trigger svg { width: 1.15rem; height: 1.15rem; }
+
+.date-input-calendar {
+  position: fixed;
+  inset: auto;
+  width: min(19rem, calc(100vw - 16px));
+  margin: 0;
+  padding: .65rem;
+  overflow: auto;
+  border: 1px solid var(--admin-line, #d7e1ec);
+  border-radius: .55rem;
+  background: #fff;
+  color: var(--admin-ink, #182942);
+  box-shadow: 0 8px 28px #18294233;
+}
+
+.date-input-calendar::backdrop { background: transparent; }
+.date-input-month { display: flex; justify-content: space-between; align-items: center; gap: .35rem; }
+.date-input-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .16rem; margin-top: .5rem; }
+.date-input-days span { text-align: center; font-size: .69rem; }
+.date-input-calendar button { min-width: 0; min-height: 2rem; padding: .12rem; border-radius: .3rem; }
+.date-input-month button { width: 2rem; font-size: 1.1rem; }
+.date-input-days button[aria-pressed="true"] { background: #264d8e; color: white; }

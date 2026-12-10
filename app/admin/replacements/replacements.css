@@ -1,0 +1,304 @@
+.admin-module-content > .admin-inventory.replacement-workspace {
+  container-type: inline-size;
+  display: grid;
+  align-content: start;
+  gap: .8rem;
+  color: #1b2c44;
+}
+
+.replacement-heading {
+  display: grid;
+  gap: .2rem;
+}
+
+.replacement-heading h1 {
+  margin: 0;
+  color: #172944;
+  font-size: clamp(1.45rem, 3vw, 2.05rem);
+  line-height: 1.15;
+}
+
+.replacement-heading p {
+  margin: 0;
+  color: #53647b;
+}
+
+.replacement-context { font-size: .78rem; }
+
+.replacement-workflow {
+  display: grid;
+  gap: .8rem;
+}
+
+.replacement-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.replacement-workspace .replacement-mode {
+  position: relative;
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
+  align-content: start;
+  gap: .28rem;
+  min-width: 0;
+  padding: .8rem .9rem;
+  border: 1px solid #c6d3e5;
+  border-radius: .55rem;
+  background: white;
+  color: #223551;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.replacement-workspace .replacement-mode[data-selected="true"] {
+  border-color: #225dca;
+  box-shadow: inset 0 0 0 1px #225dca;
+  background: #eaf1fd;
+}
+
+.replacement-mode:focus-within {
+  outline: 2px solid #225dca;
+  outline-offset: 2px;
+}
+
+.replacement-mode svg,
+.replacement-customer svg,
+.replacement-device svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: #2c5ea7;
+  flex: none;
+}
+
+.replacement-mode span,
+.replacement-device span,
+.replacement-device small,
+.replacement-customer span {
+  color: #506079;
+  font-size: .83rem;
+}
+
+.replacement-mode input[type="radio"] {
+  position: absolute;
+  top: .9rem;
+  right: .85rem;
+  margin: 0;
+  accent-color: #225dca;
+}
+
+.replacement-panel {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: clamp(.8rem, 2vw, 1.15rem);
+  border: 1px solid #cbd6e7;
+  border-radius: .58rem;
+  background: white;
+}
+
+.replacement-payment-fields,
+.replacement-upgrade {
+  display: grid;
+  align-content: start;
+  gap: .65rem;
+  min-width: 0;
+}
+
+.replacement-panel h2,
+.replacement-results-heading {
+  margin: 0;
+  font-size: 1rem;
+  color: #293d5a;
+}
+
+.replacement-panel p { margin: 0; }
+
+.replacement-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+
+.replacement-panel .admin-field {
+  color: #4e5e74;
+  font-size: .84rem;
+}
+
+.replacement-panel .admin-field :is(input, select, textarea) {
+  border-color: #d8e0ec;
+  color: #1c2f48;
+  font-size: .9rem;
+}
+
+.replacement-panel .admin-field textarea {
+  min-height: 4.6rem;
+  resize: vertical;
+}
+
+.replacement-panel .admin-field input[readonly] { background: #f8fafc; }
+
+.replacement-search { grid-template-columns: minmax(0, 1fr) auto; }
+.replacement-search h2 { grid-column: 1 / -1; }
+.replacement-search > div { align-self: end; }
+
+.replacement-customer,
+.replacement-device {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  min-width: 0;
+  padding: .7rem .8rem;
+  border-radius: .45rem;
+  background: #f1f5fb;
+}
+
+.replacement-customer > div,
+.replacement-device > div {
+  display: grid;
+  flex: 1;
+  gap: .15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.replacement-summary {
+  display: grid;
+  gap: .48rem;
+  margin: 0;
+}
+
+.replacement-summary > div,
+.replacement-amount {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .8rem;
+}
+
+.replacement-summary dt,
+.replacement-amount span {
+  color: #506079;
+  font-size: .86rem;
+}
+
+.replacement-summary dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.replacement-summary .replacement-balance {
+  margin-top: .2rem;
+  padding-top: .6rem;
+  border-top: 1px solid #dce4ee;
+}
+
+.replacement-balance dt,
+.replacement-balance dd { color: #203e69; font-weight: 750; }
+.replacement-balance dd { font-size: 1.2rem; }
+
+.replacement-workspace > .admin-card { margin: 0; }
+
+.replacement-review { border-color: #8fb0da; background: #eff5fc; }
+.replacement-review button { justify-self: start; }
+
+.replacement-workspace .replacement-submit {
+  width: 100%;
+  border-color: #11151c;
+  border-radius: 2rem;
+  background: #11151c;
+  color: white;
+}
+
+.replacement-workspace .replacement-submit:disabled { opacity: .58; }
+
+.replacement-error {
+  margin: 0;
+  color: #9a2934;
+  font-weight: 650;
+}
+
+@container (min-width: 49rem) {
+  .replacement-workflow > .replacement-submit {
+    position: sticky;
+    bottom: .65rem;
+    z-index: 1;
+    box-shadow: 0 .25rem .85rem #18294226;
+  }
+}
+
+@media (max-width: 420px) {
+  .replacement-grid { grid-template-columns: minmax(0, 1fr); }
+  .replacement-mode strong { font-size: .9rem; }
+  .replacement-customer { flex-wrap: wrap; }
+}
+
+.replacement-token-picker { position: relative; min-width: 0; }
+
+.replacement-token-options {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + .25rem) 0 auto;
+  max-height: 15rem;
+  overflow: auto;
+  margin: 0;
+  padding: .2rem;
+  list-style: none;
+  border: 1px solid #cbd6e7;
+  border-radius: .45rem;
+  background: white;
+  box-shadow: 0 .35rem 1rem #18294224;
+}
+
+.replacement-token-options li {
+  display: grid;
+  gap: .12rem;
+  padding: .55rem .7rem;
+  border-radius: .28rem;
+  cursor: pointer;
+}
+
+.replacement-token-options li:is(:hover, [data-highlighted="true"], [aria-selected="true"]) {
+  background: #eaf1fd;
+}
+
+.replacement-token-options span,
+.replacement-panel .replacement-no-matches {
+  color: #506079;
+  font-size: .85rem;
+}
+
+.replacement-panel .replacement-no-matches { margin-top: .4rem; }
+
+.replacement-history {
+  display: block;
+  padding: .55rem .7rem;
+}
+
+.replacement-history > summary {
+  width: 100%;
+  display: list-item;
+  color: #263d5c;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.replacement-history > summary svg {
+  width: 1rem;
+  height: 1rem;
+  margin-inline: .15rem .3rem;
+  color: #2c5ea7;
+  vertical-align: -.15em;
+}
+
+.replacement-history-content { margin-top: .65rem; }
+.replacement-history-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+.replacement-history-account { display: block; margin-top: .2rem; color: #506079; }

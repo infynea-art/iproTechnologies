@@ -1,0 +1,21 @@
+.stock-history-filters { align-items: end; margin-bottom: .75rem; }
+.stock-history-filters .admin-pagination { margin: 0; gap: .4rem; }
+.transfer-history-table .history-notes { width: 100%; }
+.transfer-history-table .history-notes span {
+  display: block;
+  max-width: 36ch;
+  color: var(--admin-muted);
+}
+@media screen {
+  @container workspace-table (width >= 55rem) {
+    .transfer-history-table .history-date { padding-inline-end: .35rem; }
+    .transfer-history-table .history-description { min-width: 10rem; padding-inline-start: .35rem; white-space: normal; }
+    .transfer-history-table .history-route { width: 1%; }
+  }
+}
+.transfer-history-table .stock-history-items li {
+  max-width: min(34ch, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

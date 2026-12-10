@@ -2,182 +2,151 @@ import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { listInventory } from "@/lib/inventory";
+import { availableQuantity, listInventory, topSellingListing } from "@/lib/inventory";
+import { storeContact, stores } from "@/lib/store-contact";
+import { storefrontProduct, storefrontPromotion } from "@/lib/storefront-specs";
+import { LaptopScene } from "./laptop-showcase";
+import { StoreFooter, StoreHeader } from "./store-shell";
+import { ShowroomMotion } from "./showroom-motion";
 import { Catalog } from "./catalog";
 import type { CategoryId } from "@/lib/products";
 
-const categories: { id: CategoryId; name: string; description: string }[] = [
-  { id: "laptops", name: "Laptops", description: "ThinkPad, Latitude, EliteBook and MacBook" },
-  { id: "desktops", name: "Desktops", description: "Compact PCs for a fixed workspace" },
-  { id: "monitors", name: "Monitors", description: "Compare screen size, ports and stands" },
-  { id: "accessories", name: "Accessories", description: "Logitech keyboards and mice" },
+const categories: { id: CategoryId; name: string }[] = [
+  { id: "laptops", name: "Laptops" },
+  { id: "desktops", name: "Desktops" },
+  { id: "monitors", name: "Monitors" },
+  { id: "accessories", name: "Accessories" },
 ];
 
-const questions = [
-  {
-    question: "Which laptop specs should I compare?",
-    answer: "Start with the processor, memory (RAM) and SSD storage. If you regularly keep many apps open, compare the 16 GB options. Check the screen size and touchscreen support, and look under Full specifications to see whether the memory can be upgraded.",
-  },
-  {
-    question: "What should I check before choosing a monitor?",
-    answer: "Match the monitor’s inputs to your computer’s outputs, such as HDMI, DisplayPort or VGA. Check whether a stand is included and whether you need an adapter. Some listings show USB-C power delivery if you want to charge a compatible laptop from the display.",
-  },
-  {
-    question: "What should I ask about a used laptop?",
-    answer: "Ask for photos of the specific unit, what’s included, and which warranty or return terms apply. For a laptop, ask about battery health and whether the charger is included. Quote the model and configuration so the store can identify the right listing.",
-  },
-  {
-    question: "Can I book online or visit the store?",
-    answer: "Open the product’s full specifications to check if advance booking is available. Confirm the price, stock, showroom address and opening hours with the store before travelling or making a payment.",
-  },
-];
-
-function BrandLink() {
+function StoreDirections() {
   return (
-    <a className="brand" href="#home" data-reset-search>
-      <Image src="/ipro-technologies-logo.webp" alt="iPro Technologies" width={600} height={249} loading="eager" unoptimized />
-    </a>
+    <section className="hero-stores" aria-labelledby="hero-stores-title">
+      <div className="hero-stores-heading">
+        <h2 id="hero-stores-title">Visit Our Stores</h2>
+        <Link href="/buying-guide">Buying Guide</Link>
+      </div>
+      <div className="hero-store-links">
+        {stores.map(({ city, area, directions }) => (
+          <a className="hero-store-link showroom-button showroom-button-glass" href={directions} key={city}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z" />
+              <circle cx="12" cy="10" r="2.25" />
+            </svg>
+            <span className="hero-store-name"><strong>{city}</strong><span>{area}</span></span>
+            <svg className="hero-store-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6 18 18 6M8 6h10v10" />
+            </svg>
+          </a>
+        ))}
+      </div>
+    </section>
   );
 }
 
-function StoreLink({ className }: { className: string }) {
+function ShopCategories({ placement }: { placement: "home" | "catalogue" }) {
   return (
-    <a className={className} href="#contact" data-reset-search>
-      Contact the store <span aria-hidden="true">↗</span>
-    </a>
+    <nav className={`shop-categories shop-categories-${placement}`} aria-label="Shop by category">
+      {categories.map(({ id, name }) => (
+        <a className="shop-category" href={`#${id}`} data-reset-search key={id}>
+          <span className="shop-category-photo">
+            <Image src={`/products/${id}.webp`} alt="" fill sizes="(max-width: 44rem) 46vw, 24vw" />
+          </span>
+          <span className="shop-category-name">{name}</span>
+        </a>
+      ))}
+    </nav>
   );
 }
 
 async function LiveCatalogue({ enquiryUrl, callUrl }: { enquiryUrl?: string; callUrl?: string }) {
   await connection();
-  const products = listInventory(true).map(({ product }) => product);
-  return <Catalog categories={categories} products={products} enquiryUrl={enquiryUrl} callUrl={callUrl} />;
-}
+  const products = listInventory(true).map((listing) => storefrontProduct({ ...listing.product, qty: availableQuantity(listing) }));
+  const laptops = products.filter(({ category, qty }) => category === "laptops" && qty > 0);
+  const topSeller = topSellingListing(laptops.map(({ id }) => id));
+  const price = (value: string) => Number(value.replace(/[^0-9.]/g, ""));
+  const lowestPrice = laptops.reduce<(typeof laptops)[number] | undefined>((best, item) => {
+    return !best || price(item.price) < price(best.price) ? item : best;
+  }, undefined);
 
-export default function HomePage() {
-  const phoneNumber = process.env.STORE_PHONE_NUMBER?.trim();
-  const callUrl = phoneNumber && /^\+[1-9]\d{7,14}$/.test(phoneNumber) ? `tel:${phoneNumber}` : undefined;
-  const whatsappNumber = process.env.STORE_WHATSAPP_NUMBER?.trim();
-  const enquiryUrl = whatsappNumber && /^[1-9]\d{7,14}$/.test(whatsappNumber)
-    ? `https://wa.me/${whatsappNumber}`
-    : undefined;
+  const bestSeller = laptops.find(({ id }) => id === topSeller);
+  const selected = new Map<string, (typeof laptops)[number]>();
+  const brands = new Set<string>();
+  const pinned = laptops.filter((product) => product.options?.website?.featured).sort((a, b) => (a.options?.website?.priority ?? 999) - (b.options?.website?.priority ?? 999));
+  for (const product of pinned.slice(0, 4)) {
+    selected.set(product.id, product);
+    brands.add(product.brand);
+  }
+  for (const product of [lowestPrice, bestSeller, ...laptops]) {
+    if (selected.size === 4) break;
+    if (!product || (product !== bestSeller && brands.has(product.brand))) continue;
+    selected.set(product.id, product);
+    brands.add(product.brand);
+    if (selected.size === 4) break;
+  }
+  for (const product of laptops) {
+    if (selected.size === 4) break;
+    selected.set(product.id, product);
+  }
+  const showcase = [...selected.values()].map((product, index) => ({
+    product,
+    badge: storefrontPromotion(product, lowestPrice ? price(lowestPrice.price) : Infinity) ?? (product === lowestPrice ? "Lowest Price" : product === bestSeller ? "Top Selling" : index % 2 ? "Offer" : "Hand Picked For You"),
+  }));
 
   return (
     <>
-      <a className="skip-link" href="#main">Skip to content</a>
-      <header className="site-header">
-        <div className="content-width header-inner">
-          <BrandLink />
-          <nav className="primary-nav" aria-label="Main navigation">
-            <a href="#categories" data-reset-search>Categories</a>
-            <a href="#catalogue" data-reset-search>Catalogue</a>
-            <a href="#buying-guide" data-reset-search>Buying guide</a>
-            <a href="#contact" data-reset-search>Contact</a>
-          </nav>
-          <StoreLink className="button button-outline header-contact" />
+      <ShowroomMotion />
+      <div id="featured" className="featured-laptops">
+        {showcase.length > 0 && <LaptopScene models={showcase} enquiryUrl={enquiryUrl} callUrl={callUrl} />}
+      </div>
+      <section className="catalogue section" id="catalogue" aria-labelledby="catalogue-title">
+        <div className="content-width">
+          <h2 id="catalogue-title">Find your next laptop.</h2>
+          <ShopCategories placement="catalogue" />
+          <Catalog categories={categories} products={products} enquiryUrl={enquiryUrl} callUrl={callUrl} />
         </div>
-      </header>
-
-      <main id="main">
-        <section id="home" className="hero" aria-labelledby="hero-title">
-          <div className="content-width hero-inner">
-            <div>
-              <p className="eyebrow"><span aria-hidden="true" /> Bangalore, Karnataka</p>
-              <h1 id="hero-title">Used laptops &amp; more</h1>
-              <p className="hero-copy">Compare prices, condition and specs for quality-tested used laptops, desktops, monitors and accessories before you enquire.</p>
-              <div className="actions">
-                <a className="button button-primary" href="#catalogue" data-reset-search>Browse catalogue <span aria-hidden="true">↓</span></a>
-                <a className="button button-outline" href="#buying-guide" data-reset-search>Read the buying guide</a>
-              </div>
-            </div>
-            <div className="hero-art" aria-hidden="true">
-              <div className="device">
-                <div className="device-screen"><span /></div>
-                <div className="device-base"><span /></div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="content-width section categories" id="categories" aria-labelledby="categories-title">
-          <h2 id="categories-title">Browse by category</h2>
-          <div className="category-grid">
-            {categories.map((category) => (
-              <a className="category-card" key={category.id} href={`#${category.id}`} data-reset-search>
-                <span className="category-icon"><CategoryIcon category={category.id} /></span>
-                <span className="category-name">{category.name}<span aria-hidden="true">↗</span></span>
-                <span className="muted">{category.description}</span>
-              </a>
-            ))}
-          </div>
-        </section>
-
-        <section className="catalogue section" id="catalogue" aria-labelledby="catalogue-title">
-          <div className="content-width">
-            <h2 id="catalogue-title">Product catalogue</h2>
-            <p className="section-copy">Compare configurations and listed prices. Check availability with the store before you visit.</p>
-            <Suspense fallback={<p className="section-copy">Loading the catalogue…</p>}>
-              <LiveCatalogue enquiryUrl={enquiryUrl} callUrl={callUrl} />
-            </Suspense>
-          </div>
-        </section>
-
-        <section className="content-width section guide" id="buying-guide" aria-labelledby="guide-title">
-          <div>
-            <h2 id="guide-title">Buying guide</h2>
-            <p className="section-copy">What to compare and what to ask before you buy a used laptop or other equipment.</p>
-          </div>
-          <div className="questions">
-            {questions.map(({ question, answer }) => (
-              <details key={question}>
-                <summary>{question}</summary>
-                <p>{answer}</p>
-              </details>
-            ))}
-          </div>
-        </section>
-      </main>
-
-      <footer className="footer" id="contact">
-        <div className="content-width footer-inner">
-          <div>
-            <BrandLink />
-            <p className="section-copy">Used laptops and business equipment in Bangalore, Karnataka.</p>
-          </div>
-          <div>
-            <h2>Store enquiries</h2>
-            {enquiryUrl || callUrl ? (
-              <>
-                <p className="section-copy">Ask about a product, confirm stock, or check the showroom address and opening hours.</p>
-                <div className="actions">
-                  {callUrl && <a className="button button-outline" href={callUrl}>Call the store</a>}
-                  {enquiryUrl && <a className="button button-primary" href={enquiryUrl} target="_blank" rel="noopener noreferrer">Chat on WhatsApp ↗</a>}
-                </div>
-              </>
-            ) : (
-              <p className="section-copy">Online enquiries are currently unavailable. The store’s phone number, showroom address and opening hours are pending confirmation.</p>
-            )}
-          </div>
-        </div>
-        <nav className="content-width footer-staff" aria-label="Staff access">
-          <Link href="/admin">Admin login</Link>
-        </nav>
-      </footer>
+      </section>
     </>
   );
 }
 
-function CategoryIcon({ category }: { category: CategoryId }) {
-  const paths: Record<CategoryId, string> = {
-    laptops: "M5 16V5h14v11M3 16h18l-1 3H4z",
-    desktops: "M3 5h12v10H3zM6 19h6m-3-4v4m9-14h3v14h-3z",
-    monitors: "M3 4h18v12H3zM8 20h8m-4-4v4",
-    accessories: "M3 7h18v10H3zM6 10h1m3 0h1m3 0h1m3 0h1m-12 4h10",
-  };
+export default function HomePage() {
+  const { callUrl, enquiryUrl } = storeContact();
 
   return (
-    <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={paths[category]} />
-    </svg>
+    <>
+      <StoreHeader page="home" />
+
+      <main id="main" className="storefront showroom">
+        <section id="home" className="hero" data-scroll-scene aria-labelledby="hero-title">
+          <div className="content-width hero-inner">
+            <div className="hero-intro">
+              <div className="hero-art" aria-hidden="true">
+                <Image src="/ipro-laptop-hero.webp" alt="" fill preload sizes="100vw" />
+              </div>
+              <div className="showroom-hero-copy">
+                <div className="hero-message">
+                  <p className="showroom-kicker">iPro Technologies · Bangalore &amp; Chennai</p>
+                  <h1 id="hero-title"><span>Premium Laptops.</span><span>Smarter Prices.</span></h1>
+                  <p className="showroom-subtitle">Shop premium used laptops from Dell, HP, Lenovo &amp; Apple, plus monitors and accessories, at great prices.</p>
+                </div>
+                <div className="hero-controls">
+                  <div className="actions">
+                    <a className="showroom-button showroom-button-light" href="#laptops" data-reset-search>Explore Laptops</a>
+                    <Link className="showroom-button showroom-button-glass" href="/contact">Contact Us</Link>
+                  </div>
+                  <StoreDirections />
+                </div>
+              </div>
+            </div>
+            <ShopCategories placement="home" />
+          </div>
+        </section>
+
+        <Suspense fallback={<div className="showroom-loading" role="status"><span className="sr-only">Loading the catalogue</span></div>}>
+          <LiveCatalogue enquiryUrl={enquiryUrl} callUrl={callUrl} />
+        </Suspense>
+      </main>
+      <StoreFooter home />
+    </>
   );
 }

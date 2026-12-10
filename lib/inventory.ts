@@ -1,6 +1,9 @@
 import "server-only";
+import { cache } from "react";
+import { masterRows } from "./workspace-policy.mjs";
 import { products, type Product } from "./products";
 import { staffDb, transact } from "./staff-db.mjs";
+import { storefrontStockSources } from "./storefront-stock";
 import { stockFamily } from "./stock-family";
 
 export const locations = ["Warehouse", "Bangalore store", "Chennai store", "Other", "Unassigned"] as const;
@@ -32,29 +35,70 @@ export function inventoryDb() {
   return staffDb();
 }
 
+export const storefrontSpecNames=cache(()=>masterRows("Storefront Specification Names").map((row)=>({
+  label:String(row.original),heading:String(row.value),active:Boolean(row.active),
+})));
+
 function decode(row: InventoryRow): Listing {
   const balances = JSON.parse(row.balances) as Balances;
   const product = JSON.parse(row.product) as Product;
   product.qty = Object.values(balances).reduce((sum, count) => sum + count, 0);
   product.details = [
-    ...product.details.filter(({ label }) => label !== "Qty" && label !== "Offer price"),
+    ...product.details.filter(({ label }) => label !== "Qty" && label !== "Offer price").map(({label,value})=>{
+      const heading=storefrontSpecNames().find((row)=>row.label.toLowerCase()===label.toLowerCase())?.heading;
+      return {label,value,displayLabel:heading&&heading.toLowerCase()!==label.toLowerCase()?heading:undefined};
+    }),
     { label: "Qty", value: String(product.qty) },
     { label: "Offer price", value: product.price },
   ];
   return { product, balances, published: Boolean(row.published), version: row.version };
 }
 
+const listingQuery=`SELECT i.id,coalesce(e.product,i.product) AS product,i.balances,i.published,i.version
+  FROM inventory i LEFT JOIN storefront_listing_edits e ON e.product_id=i.id`;
+
 export function listInventory(publishedOnly = false) {
   const db = inventoryDb();
   const rows = (publishedOnly
-    ? db.prepare("SELECT * FROM inventory WHERE published = 1 ORDER BY rowid")
-    : db.prepare("SELECT * FROM inventory ORDER BY rowid")).all() as InventoryRow[];
+    ? db.prepare(listingQuery+" WHERE i.published = 1 ORDER BY i.rowid")
+    : db.prepare(listingQuery+" ORDER BY i.rowid")).all() as InventoryRow[];
   return rows.map(decode);
 }
 
+export function topSellingListing(ids: string[]) {
+  if (!ids.length) return undefined;
+  return (inventoryDb().prepare(`
+    SELECT product_id
+    FROM movements JOIN movement_records ON movement_records.movement_id = movements.id
+    WHERE movement_type = 'sale' AND product_id IN (${ids.map(() => "?").join(", ")})
+    GROUP BY product_id
+    HAVING SUM(quantity) > 0
+    ORDER BY SUM(quantity) DESC, product_id ASC
+    LIMIT 1
+  `).get(...ids) as { product_id: string } | undefined)?.product_id;
+}
+
 export function getListing(id: string) {
-  const row = inventoryDb().prepare("SELECT * FROM inventory WHERE id = ?").get(id) as InventoryRow | undefined;
+  const row = inventoryDb().prepare(listingQuery+" WHERE i.id = ?").get(id) as InventoryRow | undefined;
   if (row) return decode(row);
+}
+
+export function availableBalances({ product, balances }: Listing): Balances {
+  if(product.options?.stockSource) {
+    const source=storefrontStockSources().get(product.options.stockSource);
+    const available={...emptyBalances};
+    if(source)for(const location of locations)available[location]=Math.max(0,source.balances[location]??0);
+    return available;
+  }
+  if (!product.options?.trackedAvailability) return balances;
+  const available = { ...emptyBalances };
+  const rows = inventoryDb().prepare("SELECT location, count(*) AS quantity FROM inventory_units WHERE product_id = ? AND status = 'On hand' GROUP BY location").all(product.id) as { location: Location; quantity: number }[];
+  for (const { location, quantity } of rows) if (locations.includes(location)) available[location] = quantity;
+  return available;
+}
+
+export function availableQuantity(listing: Listing) {
+  return Object.values(availableBalances(listing)).reduce((sum, count) => sum + count, 0);
 }
 
 export type MovementProduct = Pick<Product, "brand" | "model" | "price" | "condition" | "details">;

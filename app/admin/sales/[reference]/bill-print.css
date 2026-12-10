@@ -1,0 +1,45 @@
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+
+  body:has(.sale-bill) {
+    background: #fff !important;
+    color: #000;
+  }
+
+  body:has(.sale-bill) :is(.admin-topbar, .admin-sidebar, .admin-history-controls, .sale-workspace-private) {
+    display: none !important;
+  }
+
+  body:has(.sale-bill) :is(.admin-dashboard, .admin-dashboard-layout, .admin-module-content, .sale-workspace, .sale-workspace-receipt) {
+    display: block !important;
+    min-height: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    background: white;
+  }
+
+  .sale-bill {
+    width: 100%;
+    margin: 0;
+    padding: 11mm 8mm 0;
+    min-height: 0;
+    overflow: visible;
+    border: 0;
+    background: white;
+    font-size: 10pt;
+    print-color-adjust: exact;
+  }
+
+  .sale-bill-table { overflow: visible; }
+  .sale-bill-table table { display: table; min-width: 0; width: 100%; }
+  .sale-bill-table thead { display: table-header-group; }
+  .sale-bill-table tbody { display: table-row-group; }
+  .sale-bill-table tr { display: table-row; break-inside: avoid; }
+  .sale-bill-table :is(th,td) { display: table-cell; }
+  .sale-bill-summary, .sale-bill-signature { break-inside: avoid; }
+  .sale-bill-footer { display: block; margin-top: 2.5rem; }
+  .sale-bill-footer > section { margin-bottom: .8rem; }
+  .sale-bill-footer h3 { break-after: avoid; }
+}

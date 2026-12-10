@@ -6,6 +6,7 @@ export type Condition = "Excellent" | "Good" | "Fair" | "Service" | "Faulty" | "
 
 export type ProductDetail = {
   label: string;
+  displayLabel?: string;
   value: string;
 };
 

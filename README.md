@@ -35,17 +35,10 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 
-## Staff access and inventory
+## Storefront inventory
 
 Run the app with a Node.js release that supports `node:sqlite` (tested on Node 26).
-From the project directory, create the first account owner:
-
-```sh
-npm run staff:setup -- owner@example.com
-```
-
-The script prompts for a password without displaying it. Sign in at `/admin`, then use **Admin access** to create admin accounts and set their permissions. Running the setup script again with the same owner email resets that account’s password and signs out its existing sessions.
-
-The storefront uses the same inventory as the staff workspace. On first use, the existing website listings are copied into SQLite, with their original stock totals in **Unassigned**. Use transfers to allocate those balances to stores or the warehouse. The Excel workbook is the reference for the workspace structure. It is not uploaded or synchronized.
-
-SQLite stores products, stock changes, uploaded media and staff credentials at `.data/inventory.sqlite` by default. For hosting, run the app on a Node.js server with an HTTPS endpoint and a persistent, private volume. Set the same `IPRO_INVENTORY_DB` environment variable for both the server and the setup script if you choose a different path. Back up the database using SQLite-aware backups. Separate deployments with independent database files have independent inventories.
+SQLite stores the storefront catalogue, stock availability, uploaded media and
+customer enquiries at `.data/inventory.sqlite` by default. Set
+`IPRO_INVENTORY_DB` if you use a different path. For hosting, use a private,
+persistent volume and SQLite-aware backups.

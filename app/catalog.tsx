@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import Link from "next/link";
 import { flushSync } from "react-dom";
 import { ProductCover, ProductDetails } from "./product-details";
+import { briefSpecification, productDimensions, publicSpecifications, storefrontPromotion } from "@/lib/storefront-specs";
 import type { CategoryId, Product } from "@/lib/products";
 
 type CatalogProps = {
@@ -12,10 +14,23 @@ type CatalogProps = {
   callUrl?: string;
 };
 
+const listingsPerGroup = 6;
+
+function subscribeToHash(change:()=>void) {
+  window.addEventListener("hashchange",change);
+  return ()=>window.removeEventListener("hashchange",change);
+}
+
+function readProductAnchor() {
+  try {return decodeURIComponent(window.location.hash.slice(1));}
+  catch {return "";}
+}
+
+
 const specificationLabels: Record<CategoryId, string[]> = {
-  laptops: ["Processor", "RAM", "SSD", "Screen size", "Touch / non touch", "RAM upgrade option"],
-  desktops: ["Processor", "RAM", "SSD", "Wi-Fi"],
-  monitors: ["Resolution", "Ports", "Refresh rate", "Stand type"],
+  laptops: ["Processor", "RAM", "SSD"],
+  desktops: ["Processor", "RAM", "SSD"],
+  monitors: ["Resolution", "Refresh rate"],
   accessories: ["Category", "Series"],
 };
 
@@ -23,7 +38,6 @@ const displayLabels: Record<string, string> = {
   "Touch / non touch": "Touchscreen",
   "RAM upgrade option": "Upgradeable RAM",
   "RAM upgrade": "Upgradeable RAM",
-  "Qty": "Listed quantity",
   "Category": "Product type",
   "Stand type": "Stand",
 };
@@ -57,9 +71,11 @@ type SortValue = number | string | undefined;
 const sortFields = {
   brand: { label: "Brand", value: (product) => product.brand },
   model: { label: "Model", value: (product) => specification(product, "Model") ?? product.model },
+  processor: { label: "Processor", value: (product) => specification(product, "Processor") },
+  condition: { label: "Condition", value: (product) => product.condition },
   series: { label: "Series", value: (product) => specification(product, "Series") },
   ram: { label: "RAM", value: (product) => capacityInGB(specification(product, "RAM")) },
-  ssd: { label: "SSD", value: (product) => capacityInGB(specification(product, "SSD")) },
+  ssd: { label: "Storage", value: (product) => capacityInGB(specification(product, "SSD")) },
   screen: { label: "Screen size", value: (product) => Number(specification(product, "Screen size")?.match(/^\d+(?:\.\d+)?/)?.[0]) || undefined },
   touch: { label: "Touchscreen", value: (product) => yesOrNo(specification(product, "Touch / non touch")) },
   backlight: { label: "Keyboard backlight", value: (product) => yesOrNo(specification(product, "Keyboard backlight")) },
@@ -81,7 +97,7 @@ function compareValues(left: SortValue, right: SortValue, descending: boolean) {
   return descending ? -comparison : comparison;
 }
 
-const preferenceFields = ["brand", "model", "series", "ram", "ssd", "screen", "touch", "backlight", "generation"] as const;
+const preferenceFields = ["brand", "processor", "ram", "ssd", "condition", "touch", "model", "series", "screen", "backlight", "generation"] as const;
 type PreferenceField = (typeof preferenceFields)[number];
 
 function preferenceLabel(field: PreferenceField, value: string) {
@@ -121,8 +137,12 @@ function searchCriteria(data: FormData, categories: CatalogProps["categories"]) 
     });
   }
 
+  const minimumPrice = Number(data.get("minimum-price"));
   const budget = Number(data.get("budget"));
   const quantity = Number(data.get("minimum-stock"));
+  if (minimumPrice > 0) {
+    criteria.push({ label: `price from ₹${minimumPrice.toLocaleString("en-IN")}`, weight: 3, test: (product) => sortFields.price.value(product) >= minimumPrice });
+  }
   if (budget > 0) {
     criteria.push({ label: `budget up to ₹${budget.toLocaleString("en-IN")}`, weight: 3, test: (product) => sortFields.price.value(product) <= budget });
   }
@@ -149,6 +169,12 @@ export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogPr
     return () => document.removeEventListener("click", resetOnNavigation);
   }, []);
 
+  const anchor=useSyncExternalStore(subscribeToHash,readProductAnchor,()=>"");
+  const linkedProduct=products.find(({id})=>id===anchor);
+  useEffect(()=>{
+    if(linkedProduct)document.getElementById(linkedProduct.id)?.scrollIntoView({block:"start"});
+  },[linkedProduct]);
+  const [listingLimits, setListingLimits] = useState<Partial<Record<CategoryId, number>>>({});
   const [category, setCategory] = useState("");
   const [brand, setBrand] = useState("");
   const [submitted, setSubmitted] = useState<FormData>();
@@ -178,7 +204,13 @@ export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogPr
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setListingLimits({});
     setSubmitted(new FormData(event.currentTarget));
+    const filters = event.currentTarget.querySelector("details[open]");
+    if (filters) {
+      filters.removeAttribute("open");
+      filters.querySelector("summary")?.focus();
+    }
   }
 
   if (sort !== "listed") {
@@ -198,92 +230,106 @@ export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogPr
           setCategory("");
           setBrand("");
           setSubmitted(undefined);
+          setListingLimits({});
+          setSort("listed");
+          setDirection("ascending");
         }}
       >
         <label className="search-field">
-          Keywords
+          <span className="search-label">Search products</span>
           <input name="query" type="search" placeholder="Try ThinkPad, 16 GB or HDMI" />
         </label>
-        <label>
-          Category
-          <select name="category" value={category} onChange={(event) => {
-            setCategory(event.target.value);
-            setBrand("");
-          }}>
-            <option value="">All categories</option>
-            {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </label>
-        {preferenceFields.map((field) => {
-          const choices = field === "model" && brand
-            ? categoryProducts.filter((product) => product.brand === brand)
-            : categoryProducts;
-          const values = [...new Set(choices.map((product) => sortFields[field].value(product)).filter((value) => value !== undefined))]
-            .sort((a, b) => compareValues(a, b, false));
-          const options = (
-            <>
-              <option value="">{values.length ? "Any" : "Data unavailable"}</option>
-              {values.map((value) => (
-                <option key={value} value={value}>{preferenceLabel(field, String(value))}</option>
-              ))}
-            </>
-          );
-
-          return (
-            <label key={field}>
-              {sortFields[field].label}
-              {field === "brand" ? (
-                <select name={field} value={brand} onChange={(event) => setBrand(event.target.value)}>
-                  {options}
-                </select>
-              ) : (
-                <select key={field === "model" ? `${category}:${brand}` : category} name={field} disabled={!values.length}>
-                  {options}
-                </select>
-              )}
+        <button type="submit" className="button button-primary">Search</button>
+        <details className="catalogue-filters">
+          <summary>Filters and sorting</summary>
+          <div className="filter-fields">
+            <label>
+              Category
+              <select name="category" value={category} onChange={(event) => {
+                setCategory(event.target.value);
+                setBrand("");
+              }}>
+                <option value="">All categories</option>
+                {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </select>
             </label>
-          );
-        })}
-        <label>
-          Maximum price (₹)
-          <input name="budget" type="number" min="1" placeholder="e.g. 35000" />
-        </label>
-        <label>
-          Minimum stock
-          <input name="minimum-stock" type="number" min="1" placeholder="e.g. 2" />
-        </label>
-        <div className="search-actions">
-          <button type="submit" className="button button-primary">Search products</button>
-          <button type="reset" className="button button-outline">Reset search</button>
-        </div>
-      </form>
+            {preferenceFields.map((field) => {
+              const choices = field === "model" && brand
+                ? categoryProducts.filter((product) => product.brand === brand)
+                : categoryProducts;
+              const values = [...new Set(choices.map((product) => sortFields[field].value(product)).filter((value) => value !== undefined))]
+                .sort((a, b) => compareValues(a, b, false));
+              const options = (
+                <>
+                  <option value="">{values.length ? "Any" : "Data unavailable"}</option>
+                  {values.map((value) => (
+                    <option key={value} value={value}>{preferenceLabel(field, String(value))}</option>
+                  ))}
+                </>
+              );
 
-      <div className="catalogue-tools catalogue-sort">
-        <label>
-          Sort within each category
-          <select value={sort} onChange={(event) => setSort(event.target.value as SortField | "listed")}>
-            <option value="listed">Catalogue order</option>
-            {sortKeys.map((key) => {
-              const field = sortFields[key];
-              const hasValues = products.some((product) => field.value(product) !== undefined);
               return (
-                <option key={key} value={key} disabled={!hasValues}>
-                  {field.label}{hasValues ? "" : " (data unavailable)"}
-                </option>
+                <label key={field}>
+                  {sortFields[field].label}
+                  {field === "brand" ? (
+                    <select name={field} value={brand} onChange={(event) => setBrand(event.target.value)}>
+                      {options}
+                    </select>
+                  ) : (
+                    <select key={field === "model" ? `${category}:${brand}` : category} name={field} disabled={!values.length}>
+                      {options}
+                    </select>
+                  )}
+                </label>
               );
             })}
-          </select>
-        </label>
-        <label>
-          Sort direction
-          <select value={direction} disabled={sort === "listed"} onChange={(event) => setDirection(event.target.value)}>
-            <option value="ascending">Ascending</option>
-            <option value="descending">Descending</option>
-          </select>
-        </label>
-      </div>
+            <label>
+              Minimum price (₹)
+              <input name="minimum-price" type="number" min="1" placeholder="e.g. 15000" />
+            </label>
+            <label>
+              Maximum price (₹)
+              <input name="budget" type="number" min="1" placeholder="e.g. 35000" />
+            </label>
+            <label>
+              Minimum stock
+              <input name="minimum-stock" type="number" min="1" placeholder="e.g. 2" />
+            </label>
+            <label>
+              Sort within each category
+              <select value={sort} onChange={(event) => {
+                setSort(event.target.value as SortField | "listed");
+                setListingLimits({});
+              }}>
+                <option value="listed">Catalogue order</option>
+                {sortKeys.map((key) => {
+                  const field = sortFields[key];
+                  const hasValues = products.some((product) => field.value(product) !== undefined);
+                  return (
+                    <option key={key} value={key} disabled={!hasValues}>
+                      {field.label}{hasValues ? "" : " (data unavailable)"}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+            <label>
+              Sort direction
+              <select value={direction} disabled={sort === "listed"} onChange={(event) => setDirection(event.target.value)}>
+                <option value="ascending">Ascending</option>
+                <option value="descending">Descending</option>
+              </select>
+            </label>
+          </div>
+          <div className="search-actions">
+            <button type="submit" className="button button-primary">Apply filters</button>
+            <button type="reset" className="button button-outline">Reset</button>
+          </div>
+        </details>
+      </form>
       <div className="results-bar">
         <p role="status">{matches.length} {matches.length === 1 ? "listing" : "listings"}{submitted ? " match your search" : " in the catalogue"}</p>
+        {submitted && <button type="button" className="reset-catalogue" onClick={() => searchForm.current?.reset()}>Clear search</button>}
       </div>
       <nav className="catalogue-nav" aria-label="Jump to product category">
         {categories.map(({ id, name }) => <a href={`#${id}`} key={id} data-reset-search>{name}</a>)}
@@ -304,8 +350,12 @@ export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogPr
 
       {categories.map(({ id, name }) => {
         const items = matches.filter((product) => product.category === id);
+        const lowestPrice=products.reduce((min,product)=>product.category===id&&product.qty>0?Math.min(min,sortFields.price.value(product)):min,Infinity);
         const suggestedProduct = suggestion?.product.category === id ? suggestion.product : undefined;
-        const visibleItems = suggestedProduct ? [suggestedProduct] : items;
+        if (submitted && items.length === 0 && !suggestedProduct) return <div key={id} id={id} hidden />;
+        const anchorIndex=linkedProduct?.category===id?items.findIndex((product)=>product.id===anchor):-1;
+        const limit=Math.max(listingLimits[id]??listingsPerGroup,anchorIndex+1);
+        const visibleItems = suggestedProduct ? [suggestedProduct] : items.slice(0, limit);
 
         return (
           <section className="product-group" key={id} id={id} aria-labelledby={`${id}-title`}>
@@ -314,10 +364,17 @@ export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogPr
               <span>{suggestedProduct ? "Suggested listing" : `${items.length} ${items.length === 1 ? "listing" : "listings"}`}</span>
             </div>
             {visibleItems.length > 0 ? (
-              <div className="product-grid">
-                {visibleItems.map((product) => <ProductCard key={product.id} product={product} enquiryUrl={enquiryUrl} callUrl={callUrl} />)}
+              <div className="product-grid" key={JSON.stringify([submitted ? [...submitted.entries()] : null, sort, direction])}>
+                {visibleItems.map((product) => <ProductCard key={product.id} product={product} promotion={storefrontPromotion(product,lowestPrice)} enquiryUrl={enquiryUrl} callUrl={callUrl} />)}
               </div>
             ) : <p className="muted">No matching {name.toLowerCase()}.</p>}
+            {items.length > limit && (
+              <button className="showroom-button showroom-button-light show-models" type="button" onClick={() => {
+                setListingLimits((limits) => ({ ...limits, [id]: limit + listingsPerGroup }));
+              }}>
+                Show more {name.toLowerCase()} <span className="show-models-count">{items.length - limit} left</span>
+              </button>
+            )}
           </section>
         );
       })}
@@ -325,43 +382,77 @@ export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogPr
   );
 }
 
-function ProductCard({ product, enquiryUrl, callUrl }: { product: Product; enquiryUrl?: string; callUrl?: string }) {
+function ProductCard({ product, promotion, enquiryUrl, callUrl }: { product: Product; promotion?:string; enquiryUrl?: string; callUrl?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const name = `${product.brand} ${product.model}`;
+  const laptopUrl = product.category === "laptops" ? `/laptops/${encodeURIComponent(product.id)}` : undefined;
+
+  function openDetails(event: ReactMouseEvent<HTMLButtonElement>) {
+    event.currentTarget.focus({ preventScroll: true });
+    dialog.current?.showModal();
+    setDetailsOpen(true);
+  }
+
   const message = `Hello iPro Technologies, is the ${product.brand} ${product.model} listing (reference ${product.id}) available?`;
-  const highlights = specificationLabels[product.category].flatMap((label) => {
-    const detail = product.details.find((entry) => entry.label === label);
-    return detail ? [detail] : [];
-  });
+  const highlights = [
+    ...specificationLabels[product.category].flatMap((label) => {
+      const detail = product.details.find((entry) => entry.label === label && entry.value);
+      return detail ? [detail] : [];
+    }),
+    ...productDimensions(product).flatMap(({ label, value, displayLabel }) => value ? [{ label, value, displayLabel }] : []),
+  ];
 
   return (
     <article className="product-card" id={product.id}>
-      <ProductCover product={product} />
-      <div className="product-top">
-        <p className="product-brand">{product.brand}</p>
-        {product.condition && <span className={`condition condition-${product.condition.toLowerCase().replaceAll(" ", "-")}`}>{product.condition} condition</span>}
-      </div>
-      <h4>{product.model}</h4>
+      {laptopUrl ? (
+        <Link className="product-cover-trigger" href={laptopUrl} aria-label={`Explore ${name}`} prefetch={false}>
+          <ProductCover product={product} />
+        </Link>
+      ) : (
+        <button className="product-cover-trigger" type="button" aria-label={`View ${name}`} aria-haspopup="dialog" onClick={openDetails}>
+          <ProductCover product={product} />
+        </button>
+      )}
+      <p className="product-brand">{product.brand}</p>
+      <h4>
+        {laptopUrl
+          ? <Link className="product-model-trigger" href={laptopUrl} prefetch={false}>{product.model}</Link>
+          : <button className="product-model-trigger" type="button" aria-haspopup="dialog" onClick={openDetails}>{product.model}</button>}
+      </h4>
       <dl className="specs">
-        {highlights.map(({ label, value }) => (
+        {highlights.map(({ label, value, displayLabel }) => (
           <div key={label}>
-            <dt>{displayLabels[label] ?? label}</dt>
-            <dd>{displayValue(value)}</dd>
+            <dt>{displayLabel ?? (label === "Processor" ? "CPU" : displayLabels[label] ?? label)}</dt>
+            <dd>{displayValue(briefSpecification(label, value))}</dd>
           </div>
         ))}
       </dl>
       <div className="product-price">
         <strong>{product.price}</strong>
-        <span>{product.qty} listed in stock</span>
+        {promotion&&<span>{promotion}</span>}
       </div>
-      <ProductDetails product={product} enquiryUrl={enquiryUrl} callUrl={callUrl}>
-        <dl className="specs full-specs">
-          {product.details.map(({ label, value }) => (
-            <div key={label}>
-              <dt>{displayLabels[label] ?? label}</dt>
-              <dd>{displayValue(value)}</dd>
-            </div>
-          ))}
-        </dl>
-      </ProductDetails>
+      {laptopUrl ? (
+        <Link className="button button-outline product-details-trigger" href={`${laptopUrl}/details`} prefetch={false}>
+          Details<span className="sr-only"> for {name}</span>
+        </Link>
+      ) : (
+        <>
+          <button className="button button-outline product-details-trigger" type="button" aria-haspopup="dialog" onClick={openDetails}>
+            Details<span className="sr-only"> for {name}</span>
+          </button>
+          <ProductDetails product={product} enquiryUrl={enquiryUrl} callUrl={callUrl} dialog={dialog} open={detailsOpen} onClose={() => setDetailsOpen(false)}>
+            <dl className="specs full-specs">
+              {publicSpecifications(product).map(({ label, value, displayLabel }) => (
+                <div key={label}>
+                  <dt>{displayLabel ?? displayLabels[label] ?? label}</dt>
+                  <dd>{displayValue(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </ProductDetails>
+        </>
+      )}
       {enquiryUrl && (
         <a className="button button-outline product-enquiry" href={`${enquiryUrl}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">
           Ask on WhatsApp <span aria-hidden="true">↗</span>

@@ -1,0 +1,75 @@
+.account-workspace { display:grid; gap:.65rem; align-content:start; padding-block:1rem; background:#f3f5f8; }
+.account-workspace .admin-card { margin:0; padding:.75rem; box-shadow:none; }
+.account-workspace :is(h1,h2) { margin:0 0 .35rem; }
+.account-workspace h1 { font-size:clamp(1.25rem,2.6vw,1.75rem); }
+.account-workspace h2,.account-dialog h2 { font-size:1rem; }
+.account-header,.account-dialog-title { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.45rem; }
+.account-header p { margin:0; color:var(--admin-muted); }
+.account-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; }
+.account-filters { display:flex; flex-wrap:wrap; align-items:end; gap:.45rem; margin-bottom:.65rem; }
+.account-filters > label { flex:1 1 8rem; }
+.account-filters button { padding-inline:.7rem; }
+.account-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.5rem; margin:0; }
+.account-summary > div { background:#f4f7fc; border-radius:.45rem; padding:.65rem; }
+.account-summary dt { color:var(--admin-muted); }
+.account-summary dd { margin:.2rem 0 0; font-weight:750; font-size:1.1rem; }
+.account-workspace .account-in { color:#236745; }
+.account-workspace .account-out { color:#a03642; }
+.account-opening,.account-workspace tfoot { background:#f0f4fa; }
+.account-ledger small { display:block; margin-top:.2rem; color:var(--admin-muted); }
+.account-dialog { width:min(38rem,calc(100% - 1.5rem)); max-height:90dvh; overflow:auto; border:1px solid var(--admin-line); border-radius:.75rem; padding:1rem; }
+.account-dialog::backdrop { background:#17284266; }
+.account-dialog-title { margin-bottom:.55rem; }
+.account-form { display:grid; gap:.55rem; }
+.account-form p { margin:.2rem 0; }
+.account-form > .admin-primary { justify-self:start; padding-inline:.7rem; }
+.account-form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.45rem; }
+.account-menu > summary { list-style:none; }
+.account-menu-items { display:grid; justify-items:stretch; gap:.2rem; padding:.3rem 0; }
+.account-entry-list { display:grid; gap:.4rem; padding:0; list-style:none; }
+.account-entry-list li { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+@media print {
+  .account-print-hide { display:none!important; }
+  .account-workspace { background:white; padding:0; }
+  .account-workspace .admin-fit-table { display:table!important; }
+  .account-workspace .admin-fit-table thead { display:table-header-group!important; position:static!important; clip-path:none!important; width:auto!important; height:auto!important; }
+  .account-workspace .admin-fit-table tbody { display:table-row-group!important; }
+  .account-workspace .admin-fit-table tfoot { display:table-footer-group!important; }
+  .account-workspace .admin-fit-table tr { display:table-row!important; }
+  .account-workspace .admin-fit-table :is(td,th):not(.account-print-hide) { display:table-cell!important; }
+  .account-workspace .admin-fit-table [data-label]::before { display:none!important; }
+}
+
+.account-quick-actions {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+  align-items:start;
+  gap:.45rem;
+}
+.account-workspace .account-quick-tile {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  align-items:center;
+  gap:.5rem;
+  width:100%;
+  min-height:3.65rem;
+  padding:.45rem;
+  text-align:left;
+  background:#fff;
+  border-color:var(--admin-line);
+}
+.account-workspace .account-quick-tile:hover { background:#f6f9fd; border-color:#9ab4d6; }
+.account-quick-icon {
+  display:grid;
+  place-items:center;
+  width:2.15rem;
+  height:2.15rem;
+  border-radius:.6rem;
+  background:#e8f0fd;
+  color:#315697;
+}
+.account-quick-icon svg { width:1.16rem; height:1.16rem; }
+.account-quick-tile[data-tone="green"] .account-quick-icon { background:#e5f5eb; color:#23724d; }
+.account-quick-tile[data-tone="red"] .account-quick-icon { background:#fcebed; color:#a23849; }
+.account-quick-tile[data-tone="teal"] .account-quick-icon { background:#e4f4f3; color:#206c69; }
+.account-quick-tile[data-tone="violet"] .account-quick-icon { background:#efeafa; color:#665097; }

@@ -1,0 +1,214 @@
+.store-navigation {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: clamp(.25rem, 1vw, .75rem);
+}
+
+.footer-utilities {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-end: .65rem;
+}
+
+.footer-utilities a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding-inline: .35rem;
+  color: var(--muted);
+  font-size: .75rem;
+}
+
+.footer-utilities a:is(:hover, :focus-visible) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.store-theme-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid #63758e;
+  border-radius: 999px;
+  background: #26354a;
+  color: #fff;
+  cursor: pointer;
+}
+
+.store-theme-toggle:hover { background: #344863; }
+.store-theme-toggle svg { display: block; width: 1.5rem; height: 1.5rem; color: currentColor; stroke-width: 2; }
+.store-theme-toggle [data-theme-option="dark"],
+[data-theme="light"] .store-theme-toggle [data-theme-option="light"] { display: none; }
+[data-theme="light"] .store-theme-toggle [data-theme-option="dark"] { display: block; }
+
+:root[data-theme="light"] {
+  --store-paper: #f7f9fc;
+  --store-surface: #fff;
+  --store-text: #182942;
+  --store-muted: #4e6078;
+  --store-line: #cbd6e4;
+  --store-tint: #e7eef8;
+  background: var(--store-paper);
+}
+
+[data-theme="light"] body:has(> .showroom-header),
+[data-theme="light"] .laptop-loading { background: var(--store-paper); }
+
+:root[data-theme="light"] .showroom-footer {
+  border-color: var(--store-line);
+  background: var(--store-paper);
+}
+
+[data-theme="light"] .showroom-footer .showroom-button-light {
+  background: #134fb1;
+  color: #fff;
+}
+
+[data-theme="light"] .showroom-footer .showroom-button-light:hover { background: #103a84; }
+
+[data-theme="light"] .showroom-header {
+  border-color: var(--store-line);
+  background: var(--store-surface);
+  color: var(--store-text);
+}
+
+[data-theme="light"] .showroom-header[data-scrolled] { background: #fffffff0; }
+[data-theme="light"] .showroom-header .primary-nav a { color: inherit; }
+[data-theme="light"] .showroom-header a:focus-visible { outline-color: #3268cc; }
+[data-theme="light"] .showroom-header :is(.primary-nav, .store-menu-panel) a:is(:hover, [aria-current]),
+[data-theme="light"] :is(.store-theme-toggle, .store-menu-toggle):hover,
+[data-theme="light"] .store-menu-toggle[aria-expanded="true"] { background: var(--store-tint); }
+
+[data-theme="light"] :is(.store-theme-toggle, .store-menu-toggle),
+[data-theme="light"] .showroom .shop-category {
+  border-color: var(--store-line);
+  background: var(--store-surface);
+  color: var(--store-text);
+}
+
+[data-theme="light"] .store-theme-toggle { background: var(--store-tint); color: #173b69; }
+[data-theme="light"] .store-theme-toggle:hover { background: #d5e2f3; }
+
+[data-theme="light"] .showroom .shop-category:hover { background: var(--store-tint); }
+
+[data-theme="light"] .showroom .hero {
+  background: var(--store-paper);
+  color: var(--store-text);
+}
+
+[data-theme="light"] .showroom .hero :is(.hero-intro, .hero-art) { background: var(--store-paper); }
+[data-theme="light"] .showroom .hero-art::after {
+  background:
+    linear-gradient(90deg, #f7f9fcf5 4%, #f7f9fce8 29%, #f7f9fca3 55%, transparent 90%),
+    linear-gradient(0deg, #f7f9fc, transparent 19%);
+}
+
+[data-theme="light"] .showroom .hero :is(.showroom-kicker, .showroom-subtitle, .hero-store-name > span) { color: var(--store-muted); }
+[data-theme="light"] .showroom .hero h1 span + span { color: #36577f; }
+[data-theme="light"] .hero .showroom-button-light { background: #134fb1; color: #fff; }
+[data-theme="light"] .hero .showroom-button-light:hover { background: #103a84; }
+[data-theme="light"] .hero .showroom-button-glass {
+  border-color: var(--store-line);
+  background: var(--store-surface);
+  color: var(--store-text);
+}
+[data-theme="light"] .hero .showroom-button-glass:hover { background: var(--store-tint); }
+
+[data-theme="light"] :is(.showroom .catalogue, .store-page, .laptop-experience, .laptop-scene, .featured-scene, .showroom .featured-scene .scene-stage) {
+  background: radial-gradient(ellipse at 50% 0%, var(--store-tint), transparent 36rem), var(--store-paper);
+  color: var(--store-text);
+}
+
+[data-theme="light"] .store-page {
+  --page-text: var(--store-text);
+  --page-muted: var(--store-muted);
+  --page-border: var(--store-line);
+  --page-card: var(--store-surface);
+  --page-hover: var(--store-tint);
+}
+
+[data-theme="light"] .laptop-experience {
+  --laptop-panel: var(--store-surface);
+  --laptop-border: var(--store-line);
+  --laptop-muted: var(--store-muted);
+  --laptop-surface: var(--store-tint);
+}
+
+[data-theme="light"] :is(.store-page, .laptop-experience, .showroom-footer, .laptop-scene) .showroom-kicker,
+[data-theme="light"] .laptop-scene :is(.scene-specs dt, .scene-action span) { color: var(--store-muted); }
+
+[data-theme="light"] :is(.showroom-footer, .showroom.model-details, .showroom .product-dialog) {
+  --ink: var(--store-text);
+  --muted: var(--store-muted);
+  --line: var(--store-line);
+  --blue: #134fb1;
+  --soft: var(--store-tint);
+  color-scheme: light;
+  color: var(--store-text);
+}
+
+[data-theme="light"] :is(.showroom.model-details, .showroom .product-dialog) { background: var(--store-surface); }
+[data-theme="light"] .showroom .product-dialog :is(.product-dialog-header, .full-specs, .button-outline),
+[data-theme="light"] .showroom .product-dialog .button-outline:hover { background: var(--store-tint); }
+
+[data-theme="light"] :is(.store-page, .laptop-experience, .showroom-footer, .laptop-scene) .showroom-button-glass {
+  border-color: var(--store-line);
+  background: var(--store-surface);
+  color: var(--store-text);
+}
+
+[data-theme="light"] :is(.store-page, .laptop-experience, .showroom-footer, .laptop-scene) .showroom-button-glass:hover {
+  background: var(--store-tint);
+}
+
+[data-theme="light"] .showroom .catalogue { border-color: var(--store-line); }
+[data-theme="light"] .showroom .catalogue :is(.results-bar, .group-heading span, .empty-results, .product-card > .product-brand, .product-card > .specs dt, .product-group > .muted, .search-suggestion p),
+[data-theme="light"] .showroom .catalogue input::placeholder { color: var(--store-muted); }
+
+[data-theme="light"] .showroom .catalogue :is(.catalogue-filters, input, select, .search-suggestion, .catalogue-nav a, .button-outline):not(.product-dialog *) {
+  border-color: var(--store-line);
+  background: var(--store-surface);
+  color: var(--store-text);
+  color-scheme: light;
+}
+
+[data-theme="light"] .showroom .catalogue :is(select:disabled, .catalogue-nav a:hover, .button-outline:hover):not(.product-dialog *) { background: var(--store-tint); }
+[data-theme="light"] .showroom .catalogue :is(.catalogue-filters summary, .reset-catalogue, .product-model-trigger:is(:hover, :focus-visible)) { color: #134fb1; }
+[data-theme="light"] .showroom .catalogue .button-primary:not(.product-dialog *) { background: #134fb1; color: #fff; }
+[data-theme="light"] .showroom .catalogue .button-primary:not(.product-dialog *):hover { background: #103a84; }
+[data-theme="light"] .showroom .catalogue :focus-visible:not(.product-dialog *) { outline-color: #3268cc; }
+
+[data-theme="light"] .showroom .product-card {
+  border-color: var(--store-line);
+  background: var(--store-surface);
+  box-shadow: 0 .5rem 1.5rem #1829420d;
+}
+
+[data-theme="light"] .showroom .product-card:hover { border-color: #8395ba; }
+[data-theme="light"] .showroom .product-price { border-color: var(--store-line); }
+[data-theme="light"] .showroom .product-cover { background: var(--store-tint); }
+
+@media (max-width: 44rem) {
+  [data-theme="light"] .showroom .hero-art::after {
+    background: linear-gradient(
+      180deg,
+      #f7f9fcf0 0%,
+      #f7f9fce6 28%,
+      #f7f9fc4d 52%,
+      #f7f9fc40 72%,
+      #f7f9fce6 90%,
+      var(--store-paper) 100%
+    );
+  }
+  [data-theme="light"] .store-menu-panel {
+    --menu-text: var(--store-text);
+    --menu-border: var(--store-line);
+    --menu-active: var(--store-tint);
+    --menu-accent: #134fb1;
+    background: var(--store-surface);
+  }
+}

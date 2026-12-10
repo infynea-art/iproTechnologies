@@ -1,6 +1,8 @@
 type Upgrade = {
   capacity: string;
   extraPrice: number;
+  componentId?: string;
+  disabled?: boolean;
 };
 
 type AdvanceCheckout = {
@@ -13,10 +15,16 @@ type AdvanceCheckout = {
 };
 
 export type ProductOptions = {
+  showcaseSequence?: { frames: string[]; alt: string };
   photos?: { src: string; alt: string }[];
   video?: { src: string; captions?: string };
   upgrades?: { ram?: Upgrade[]; ssd?: Upgrade[] };
   advanceCheckouts?: AdvanceCheckout[];
+  bookingPolicy?: { amount?: number; validity?: string; terms?: string; enabled?: boolean };
+  trackedAvailability?: boolean;
+  stockSource?: string;
+  archived?: boolean;
+  website?: { title?: string; description?: string; promotion?: string; featured?: boolean; priority?: number };
 };
 
 // Key store-provided media, upgrade prices and checkout links by listing ID.

@@ -1,0 +1,121 @@
+.admin-mobile-menu-button, .admin-mobile-menu { display: none; }
+
+@media screen and (max-width: 52rem) {
+  .admin-dashboard-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .admin-dashboard-layout > .admin-sidebar { display: none; }
+
+  .admin-topbar { gap: .45rem; padding-inline: var(--admin-module-gutter); }
+  .admin-topbar-actions { flex: none; gap: .3rem; }
+  .admin-topbar-brand { margin-inline-end: auto; }
+  .admin-topbar-actions :is(summary, a[aria-label]) { width: 2.5rem; height: 2.75rem; }
+  .admin-mobile-menu-button { display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: .6rem; }
+
+  .admin-mobile-menu[open] {
+    position: fixed;
+    inset: 0 auto 0 0;
+    display: block;
+    width: min(100% - 1.5rem, 22rem);
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: .7rem max(.8rem, env(safe-area-inset-left)) max(.8rem, env(safe-area-inset-bottom));
+    border: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+  }
+  .admin-mobile-menu::backdrop { background: #10234099; }
+  html:has(.admin-mobile-menu[open]) { overflow: hidden; }
+
+  .admin-mobile-menu-heading {
+    position: sticky;
+    top: -.7rem;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding-block: .45rem;
+    margin-block-end: .5rem;
+    background: #172c4e;
+  }
+  .admin-mobile-menu :is(nav, .admin-submenu) { display: grid; white-space: normal; }
+  .admin-mobile-menu .admin-submenu[hidden] { display: none; }
+  .admin-mobile-menu .admin-module-menu { display: block; }
+  .admin-mobile-menu .admin-module-toggle { width: 100%; }
+  .admin-mobile-menu .admin-submenu {
+    margin: .15rem 0 .4rem 1rem;
+    padding-inline-start: .45rem;
+    border: 0;
+    border-inline-start: 1px solid #526a90;
+  }
+  .admin-mobile-menu :is(.admin-module-link, .admin-submenu a, button) { min-height: 2.75rem; }
+  .admin-mobile-menu .admin-submenu a { display: flex; align-items: center; }
+
+  .admin-module-content > :is(.admin-inventory, .admin-dashboard-main) { min-width: 0; }
+  .admin-module-content :is(.admin-card, .admin-overview-panel, fieldset) { min-width: 0; }
+  .admin-module-content .admin-card { padding: clamp(.65rem, 3vw, 1rem); }
+  .ipro-admin :is(.admin-field, .date-input-field) :is(input, select, textarea) { max-width: 100%; font-size: 1rem; }
+  .admin-module-content :is(.admin-pagination, .inventory-actions, .history-actions, .sale-workspace-toolbar, .sale-workspace-tabs) {
+    gap: .4rem;
+  }
+  .admin-module-content :is(.admin-pagination, .inventory-actions, .history-actions, .sale-workspace-toolbar, .sale-workspace-tabs) > :is(a, button) {
+    min-height: 2.75rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .admin-module-content .workspace-table-tools > label { max-width: none; }
+  .admin-module-content :is(.admin-stock-table, .admin-bill-items):has(> table[data-compact]) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .admin-module-content .admin-fit-table[data-column-filters]:not([data-compact]) > thead {
+    position: static;
+  }
+  .admin-module-content .admin-fit-table .inventory-column-sort { min-height: 2.75rem; }
+  .admin-module-content .admin-fit-table td[data-label="Actions"] {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .admin-module-content .admin-fit-table td[data-label="Actions"] :is(a, button) { min-height: 2.75rem; }
+}
+
+@media screen and (max-width: 27rem) {
+  .admin-topbar-brand { font-size: .92rem; }
+  .admin-topbar-mark { display: none; }
+  .admin-topbar-actions :is(summary, a[aria-label]) { width: 2.4rem; }
+}
+
+@media screen and (max-width: 52rem) {
+  .admin-module-content > .business-dashboard { grid-template-columns: minmax(0, 1fr); }
+  .business-dashboard :is(.db-heading-controls, .db-filters, .db-panel, .db-quick, .db-table) { min-width: 0; max-width: 100%; }
+  .business-dashboard :is(.db-filters, .db-heading-controls) > * { min-width: 0; max-width: 100%; }
+  .business-dashboard :is(.db-filters select,.db-filters input) { max-width: 100%; font-size: 1rem; }
+
+  .admin-module-content :is(.admin-stock-filters, .inventory-available-toolbar) {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    align-items: end;
+    gap: .55rem;
+  }
+  .admin-module-content :is(.admin-stock-filters, .inventory-available-toolbar) > :is(
+    .admin-field:has(input[type="search"]), .admin-field:has(input[name="q"]), .admin-payment-filter-actions, .inventory-actions
+  ) { grid-column: 1 / -1; }
+  .admin-module-content :is(.admin-stock-fields,.admin-stock-filters,.inventory-available-toolbar) > * { min-width: 0; }
+  .admin-module-content .inventory-workspace :is(.inventory-overall-details,.inventory-available-section) { min-width: 0; max-width: 100%; }
+
+  .admin-module-content .sale-bill-table table { min-width: 0; }
+  .admin-module-content .sale-bill-table :is(th,td) { padding-inline: .25rem; font-size: .75rem; }
+  .admin-module-content .sale-bill-sequence { width: 8%; }
+  .admin-module-content .sale-bill-quantity { width: 12%; }
+  .admin-module-content .sale-bill-rate, .admin-module-content .sale-bill-amount { width: 19%; }
+
+  .admin-module-content .storefront-settings :is(.sf-facts > div, .sf-spec-add) { grid-template-columns: minmax(0,1fr); }
+}
+
+@media screen and (max-width: 52rem) {
+  .admin-module-content .workspace-table-tools details { max-width: 100%; min-width: 0; }
+  .admin-module-content .workspace-table-tools details[open] { flex-basis: 100%; }
+  .admin-module-content .workspace-table-tools fieldset { box-sizing: border-box; min-width: 0; min-inline-size: 0; }
+}

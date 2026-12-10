@@ -1,0 +1,87 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root { --store-motion-distance: 1.1rem; }
+
+  :where(
+    .hero-message > *, .hero-message h1 > span, .hero-controls, .shop-category,
+    .featured-intro, .catalogue > .content-width > h2, .catalogue-tools, .catalogue p[role=status],
+    .group-heading, .product-card, .product-dialog[open] .product-gallery-image,
+    .model-gallery-title, .model-gallery figure, .model-video > h2, .model-video > video,
+    .model-details > header, .model-details .product-pricing, .model-details .full-specs,
+    .store-page-intro > *, .store-contact-options > *, .store-page-section > h2,
+    .store-location, .store-section-note, .buying-topic, .buying-cta, .showroom-footer .footer-inner > *,
+    .laptop-overview > h1, .laptop-overview > p, .laptop-inspection, .laptop-spec-section > h2, .laptop-panel h2, .laptop-disclosure, .laptop-recommendations > h2,
+    .featured-slide, .featured-photos-scroll > .featured-photo, .laptop-gallery-slide, .laptop-recommendation
+  ) {
+    --store-offset: 0;
+    --store-reveal: 1;
+    --store-entry: 0;
+    --store-shift: calc(var(--store-offset, 0) * var(--store-motion-distance));
+    --store-depth: calc(1 - var(--store-reveal, 1));
+    --store-entry-shift: calc(var(--store-entry) * var(--store-motion-distance) * .85);
+    --store-entry-fade: max(var(--store-entry), calc(-1 * var(--store-entry)));
+
+    &:not(.featured-slide, .featured-photo) {
+      opacity: calc(1 - var(--store-depth) * .19 - var(--store-entry-fade) * .26);
+      translate: 0 calc(var(--store-shift) * var(--store-stagger, 1) + var(--store-entry-shift));
+    }
+
+    &:is(h1, h2, .model-gallery-title) {
+      scale: calc(1 - var(--store-depth) * .018);
+      transform-origin: center;
+    }
+
+    &:not(.featured-slide, .featured-photo):is(:focus-within, :target) {
+      --store-shift: 0px;
+      --store-depth: 0;
+      --store-entry-shift: 0px;
+      --store-entry-fade: 0;
+    }
+  }
+
+  .hero-message h1 { translate: none; }
+  .hero-message h1 > span:first-child { --store-stagger: .82; }
+  .hero-message h1 > span:last-child { --store-stagger: 1.1; }
+  .hero-message .showroom-subtitle, .store-page-intro > p:last-child { --store-stagger: 1.25; }
+  .product-card:nth-child(even), .store-contact-options > :nth-child(even), .buying-topic:nth-child(even) { --store-stagger: 1.22; }
+
+  .featured-slide .featured-model {
+    opacity: calc(1 - var(--store-depth) * .23);
+    translate: 0 calc(var(--store-shift) * .35);
+  }
+
+  .featured-slide :is(.featured-badge, .scene-copy h3, .scene-specs, .featured-price) {
+    translate: 0 calc(var(--store-shift) * var(--store-stagger, .6));
+  }
+
+  .featured-slide .scene-specs { --store-stagger: .9; }
+  .featured-slide .featured-price { --store-stagger: 1.15; }
+
+  .featured-scene .featured-slide .scene-product {
+    transform: perspective(70rem) rotateX(calc(var(--store-offset) * 2deg));
+    scale: calc(1 - var(--store-depth) * .025);
+  }
+
+  .featured-photos-scroll .featured-photo .featured-image {
+    opacity: calc(1 - var(--store-depth) * .13);
+    scale: calc(1 - var(--store-depth) * .03);
+  }
+
+  .product-card :is(.specs, .product-price), .buying-topic .buying-indicator {
+    translate: 0 calc(var(--store-shift) * .22);
+  }
+
+  .product-card .product-cover {
+    scale: calc(1 - var(--store-depth) * .028);
+  }
+
+  .model-gallery-scene .model-photo-frame img { scale: calc(.965 + .035 * var(--scene-progress, 0)); }
+
+  .featured-slide:focus-within .featured-model {
+    --store-shift: 0px;
+    --store-depth: 0;
+  }
+
+  @media (max-width: 63rem), (pointer: coarse) {
+    :root { --store-motion-distance: .72rem; }
+  }
+}

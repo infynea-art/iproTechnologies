@@ -1,0 +1,90 @@
+.sale-bill {
+  position: relative;
+  box-sizing: border-box;
+  width: min(100%, 210mm);
+  min-height: 258mm;
+  margin: 0 auto;
+  padding: clamp(1.1rem, 5.5vw, 3.45rem);
+  overflow: hidden;
+  border: 1px solid #dde1eb;
+  background: #fff;
+  color: #1c1c1c;
+  font: 400 .82rem/1.48 "Times New Roman", Times, serif;
+  overflow-wrap: anywhere;
+}
+
+.sale-bill :is(h2,h3,p,dl) { margin: 0; }
+.sale-bill h3 { font: 400 .9rem/1.25 "Times New Roman", Times, serif; }
+
+.sale-bill-paid {
+  position: absolute;
+  inset: 1rem auto auto -2.8rem;
+  width: 11rem;
+  padding: .2rem 0;
+  transform: rotate(-45deg);
+  background: #58c970;
+  color: white;
+  font: 600 .76rem/1.35 Arial, sans-serif;
+  text-align: center;
+}
+
+.sale-bill-heading, .sale-bill-parties, .sale-bill-summary {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .55rem;
+}
+
+.sale-bill-heading { align-items: start; }
+.sale-bill-heading > div > strong { font-size: .89rem; }
+.sale-bill-address { white-space: pre-line; }
+.sale-bill-reference { text-align: right; }
+.sale-bill-reference h2 { color: #060606; font: 700 clamp(1.45rem,4.6vw,2.4rem)/1.15 "Times New Roman", Times, serif; }
+.sale-bill-reference > p { margin-top: .65rem; font-weight: 700; }
+.sale-bill-balance { display: grid; gap: .15rem; margin-top: 1.45rem; font-weight: 700; }
+.sale-bill-balance span { font-size: .72rem; }
+.sale-bill-balance strong { font-size: 1rem; }
+
+.sale-bill-parties { align-items: end; margin-block: 2.65rem 1.35rem; }
+.sale-bill-parties h3 { margin-bottom: .28rem; }
+.sale-bill-parties > div > strong { color: #306bc5; }
+.sale-bill-parties dl { display: grid; gap: .58rem; }
+.sale-bill-parties dl > div { display: grid; grid-template-columns: 1fr minmax(0,1fr); gap: .5rem; text-align: right; }
+
+.sale-bill-table { max-width: 100%; overflow-x: auto; }
+.sale-bill-table table { width: 100%; min-width: 27rem; border-collapse: collapse; table-layout: fixed; }
+.sale-bill-sequence { width: 7%; }
+.sale-bill-quantity { width: 9%; }
+.sale-bill-rate { width: 12%; }
+.sale-bill-amount { width: 15%; }
+.sale-bill-table :is(th,td) { padding: .46rem .62rem; vertical-align: top; }
+.sale-bill-table th { background: #383838; color: #fff; font-weight: 700; text-align: left; }
+.sale-bill-table tbody { border-bottom: 1px solid #aaa; }
+.sale-bill-table :is(th,td):first-child { text-align: center; }
+.sale-bill-table :is(th,td):nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+.sale-bill-table td small { display: block; color: #424242; font-size: .72rem; }
+.sale-bill-item-detail { font-size: .75rem; }
+
+.sale-bill-summary > p { padding-top: .72rem; }
+.sale-bill-totals > div { display: flex; justify-content: flex-end; gap: 1.1rem; padding: .48rem .6rem; text-align: right; }
+.sale-bill-totals dt { min-width: 44%; }
+.sale-bill-totals dd { min-width: 32%; }
+.sale-bill-totals > [data-emphasis] { background: #f2f1f1; font-weight: 700; }
+.sale-bill-words { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .65rem; justify-content: end; padding: .7rem .6rem 0; }
+.sale-bill-words > span { text-align: right; }
+.sale-bill-words > strong { font-style: italic; }
+
+.sale-bill-footer { display: grid; gap: 1rem; margin-top: 2.9rem; }
+.sale-bill-footer h3 { margin-bottom: .48rem; }
+.sale-bill-footer p { white-space: pre-line; font-size: .74rem; line-height: 1.57; }
+.sale-bill-footer section:has(h3) + section:has(h3) { margin-top: .45rem; }
+.sale-bill-footer .sale-bill-signature { margin-top: .75rem; font-size: .87rem; }
+.sale-bill-signature span { display: inline-block; width: min(43%, 12rem); margin-inline-start: .4rem; border-bottom: 1px solid #222; }
+
+@media screen and (max-width: 520px) {
+  .sale-bill-parties { margin-block: 1.55rem .85rem; }
+  .sale-bill-footer { margin-top: 1.7rem; }
+  .sale-bill-summary { grid-template-columns: minmax(0,1fr); }
+  .sale-bill-paid { inset: .4rem auto auto -2.2rem; width: 7.5rem; font-size: .59rem; }
+}
+
+.sale-bill-logo { display:block; object-fit:contain; object-position:left; margin-bottom:.3rem; }

@@ -1,4 +1,5 @@
-import { currentStaff } from "@/lib/staff-access";
+import { readAdminSession } from "@/app/admin/session";
+import { hasWorkspacePermission } from "@/lib/workspace-policy.mjs";
 import { staffDb } from "@/lib/staff-db.mjs";
 
 export async function GET(request: Request, { params }: RouteContext<"/product-media/[id]">) {
@@ -9,7 +10,8 @@ export async function GET(request: Request, { params }: RouteContext<"/product-m
     SELECT content_type, length(data) AS size, published
     FROM media JOIN inventory ON inventory.id = product_id WHERE media.id = ?
   `).get(id) as { content_type: string; size: number; published: number } | undefined;
-  if (!asset || (!asset.published && !(await currentStaff()))) return new Response(null, { status: 404 });
+  if (!asset) return new Response(null, { status: 404 });
+  if (!asset.published&&!hasWorkspacePermission(await readAdminSession(),"Storefront","View"))return new Response(null,{status:404});
 
   const headers = new Headers({
     "Content-Type": asset.content_type,

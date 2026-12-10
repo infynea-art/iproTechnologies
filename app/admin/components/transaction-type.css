@@ -1,0 +1,19 @@
+[data-transaction-tone="sale"] { --transaction-bg:#e5f4e9; --transaction-fg:#175c31; --transaction-border:#a6d2b4; }
+[data-transaction-tone="move"] { --transaction-bg:#e8f0ff; --transaction-fg:#244e92; --transaction-border:#b4c8eb; }
+[data-transaction-tone="receipt"] { --transaction-bg:#e2f5f4; --transaction-fg:#165b5b; --transaction-border:#a8d5d1; }
+[data-transaction-tone="service"] { --transaction-bg:#fff0dc; --transaction-fg:#85470e; --transaction-border:#e7c394; }
+.transaction-type {
+  display:inline-block;
+  padding:.18rem .5rem;
+  border:1px solid var(--transaction-border,#d0ddf0);
+  border-radius:.4rem;
+  background:var(--transaction-bg,#f4f7fb);
+  color:var(--transaction-fg,#274979);
+  font-size:.85rem;
+  font-weight:650;
+}
+a.transaction-type:hover { text-decoration:underline; }
+[data-transaction-tone] > .token-timeline-icon {
+  background:var(--transaction-bg);
+  color:var(--transaction-fg);
+}
