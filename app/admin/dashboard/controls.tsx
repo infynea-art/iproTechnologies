@@ -6,8 +6,15 @@ import { useRouter } from "next/navigation";
 export function DashboardRefresh() {
   const router=useRouter();
   useEffect(()=>{
-    const refresh=()=>{if(document.visibilityState==="visible")router.refresh();};
-    const timer=window.setInterval(refresh,15000);
+    const interval=15_000;
+    let lastRefresh=performance.now();
+    const refresh=()=>{
+      const now=performance.now();
+      if(document.visibilityState!=="visible"||now-lastRefresh<interval)return;
+      lastRefresh=now;
+      router.refresh();
+    };
+    const timer=window.setInterval(refresh,interval);
     window.addEventListener("focus",refresh);
     document.addEventListener("visibilitychange",refresh);
     return ()=>{

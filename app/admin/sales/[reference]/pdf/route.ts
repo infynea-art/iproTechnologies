@@ -1,3 +1,5 @@
+import { canViewSaleDocument } from "@/lib/workspace-sales.mjs";
+import { canViewFullWorkspace,hasWorkspacePermission } from "@/lib/workspace-policy.mjs";
 import { operationNumber } from "@/lib/operation-references";
 import { findRecordedSale, recordedSales } from "@/lib/recorded-sales";
 import { saleDisplayReference } from "@/lib/sales-history";
@@ -136,13 +138,13 @@ function renderBill(bill: SaleBill) {
 
 export async function GET(_:Request,{params}:RouteContext<"/admin/sales/[reference]/pdf">) {
   const owner = await readAdminSession();
-  if (owner?.role !== "Owner / Super Admin") return new Response(null,{status:401});
+  if (!owner||!hasWorkspacePermission(owner,"Sales","Export")) return new Response(null,{status:401});
   const {reference} = await params;
   const record = /^\d+$/.test(reference) ? saleRecord(Number(reference)) : undefined;
-  const sales = reference.startsWith("record-") ? recordedSales() : [];
+  const sales = reference.startsWith("record-")&&canViewFullWorkspace(owner) ? recordedSales() : [];
   const saved = sales[findRecordedSale(sales,reference)];
   const name = saleDisplayReference(saved?.href ?? `/admin/sales/${reference}`);
-  const bill = record && !record.voided && !record.imported ? {...billData(record,owner.business),number:name || operationNumber("Sale",record.id)} :
+  const bill = record && canViewSaleDocument(owner,record.sale) && !record.voided && !record.imported ? {...billData(record,owner.business),number:name || operationNumber("Sale",record.id)} :
     saved ? recordedBill(saved,owner.business,name) : undefined;
   if (!bill) return new Response(null,{status:404});
   const data = await renderBill(bill);

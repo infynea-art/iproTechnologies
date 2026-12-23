@@ -1,8 +1,10 @@
+import { canViewFullWorkspace } from "@/lib/workspace-policy.mjs";
+import { EmployeeModule } from "@/app/admin/employee-module";
 import { documentReferences } from "@/lib/workspace-policy.mjs";
 import { Fragment, Suspense } from "react";
 import Form from "next/form";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { WorkspaceTable } from "../workspace-table";
 import { StoreIcon } from "@/app/store-icon";
 import { locationLabel } from "@/lib/service-workflow";
@@ -23,7 +25,7 @@ export default function CustomersPage(props: PageProps<"/admin/customers">) {
 async function CustomersContent({ searchParams }: PageProps<"/admin/customers">) {
   const user = await readAdminSession();
   if (!user) redirect("/admin/login");
-  if (user.role !== "Owner / Super Admin") notFound();
+  if(!canViewFullWorkspace(user))return <EmployeeModule actor={user} module="Customers" path="/admin/customers" query={await searchParams}/>;
   const params = await searchParams;
   const queryValue = (key: string) => {
     const value = params[key];
@@ -74,7 +76,7 @@ async function CustomersContent({ searchParams }: PageProps<"/admin/customers">)
   </main>;
 
   return <main className="admin-inventory customer-workspace">
-    <header className="customer-page-heading"><StoreIcon name="users"/><h1>Search Customers</h1></header>
+    <header className="customer-page-heading"><StoreIcon name="users"/><h1>Search Customers</h1><Link href="/admin/b2b?view=contacts">B2B Contacts</Link></header>
     <section className="customer-directory" aria-label="Customer directory">
       <Fragment key={JSON.stringify(filters)}><Form action={route} className="customer-search">
         {table&&<input type="hidden" name="view" value="table"/>}

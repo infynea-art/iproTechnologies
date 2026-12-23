@@ -7,7 +7,7 @@ import type { Device, ServiceEvent } from "./service-workflow";
 import { quantityProducts } from "./quantity-receipts.mjs";
 import { transferLocation } from "./stock-transfers.mjs";
 import { componentMovements } from "./workspace-components";
-import { saleTableExists } from "./workspace-sales.mjs";
+import { saleSalespersonSql, saleTableExists } from "./workspace-sales.mjs";
 
 type Values = Record<string, string>;
 type SaleRow = {
@@ -103,7 +103,7 @@ export function customerDirectory() {
 
   if (saleTableExists("workspace_sales")) {
     const sales = db.prepare(`
-      SELECT s.*,u.name AS seller,(
+      SELECT s.*,${saleSalespersonSql()} AS seller,(
         SELECT json_group_array(json_object('id',l.stock_id,'kind',l.kind,'category',l.category,'snapshot',json(l.snapshot)))
         FROM workspace_sale_lines l WHERE l.sale_id=s.id
       ) AS items

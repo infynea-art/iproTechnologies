@@ -1,3 +1,10 @@
+import { employeeSubmenus } from "@/lib/employee-navigation";
+import { matchingSubmenus,transferSubmenu } from "../workspace-menu";
+import { canStartWorkspaceOperation,hasWorkspacePermission } from "@/lib/workspace-policy.mjs";
+import { b2bStates } from "@/lib/b2b/options";
+import { b2bAccess,contacts,relatedData,scopedGeography } from "@/lib/b2b/store";
+import { b2bSales } from "@/lib/b2b/reports";
+import { dateToday } from "@/lib/service-workflow";
 import { taskIcon } from "./task-icon";
 import { employeeLedgers } from "@/lib/payment-ledger-access";
 import { dashboardTasks,queueKeys } from "@/lib/dashboard/tasks";
@@ -88,16 +95,41 @@ function Compare({value,prior,format}:{value:number|null;prior:number|null;forma
 }
 
 
+function B2BDashboardSummary({user,from,to,showAmounts,canOpen}:{user:DashboardActor;from:string;to:string;showAmounts:boolean;canOpen:(href:string)=>boolean}) {
+  if(!b2bAccess(user))return null;
+  const contactsInScope=contacts(user);
+  const accessible=new Set(scopedGeography(user).filter(row=>row.level===0).map(row=>row.id));
+  const states=b2bStates.filter(([id])=>accessible.has(id)&&canOpen(url("/admin/b2b",{state:id})));
+  if(!states.length)return null;
+  const today=dateToday();
+  return <Panel title="B2B Business Development">
+    <div className="db-finance-values">{states.map(([id,label])=>{
+      const people=contactsInScope.filter(row=>row.state===id);
+      const followUps=relatedData(people).followUps.filter(row=>row.due<=today&&!row.done);
+      const sales=showAmounts?b2bSales(people).filter(row=>row.date>=from&&row.date<=to).reduce((sum,row)=>sum+row.total,0):null;
+      return <Link key={id} href={url("/admin/b2b",{state:id})}><strong>{label}</strong>
+        <span>{qty(people.length)} contacts · {qty(followUps.length)} follow-ups due{sales===null?"":" · "+money(sales)+" in sales"}</span></Link>;
+    })}</div>
+  </Panel>;
+}
+
 export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
   const access=dashboardAccess(user);
   const preferences=dashboardPreferences(user.id);
+  const submenus=employeeSubmenus(user);
+  const canOpen=(href:string)=>{
+    if(!submenus)return true;
+    const [path,search]=href.split("?");
+    const options=matchingSubmenus(path,new URLSearchParams(search));
+    return !options.length||options.some(option=>submenus.includes(option));
+  };
   const read=(key:string,fallback="")=>{const value=query[key];return typeof value==="string"?value:fallback;};
   const selected=read("location",preferences.location);
   const siteNames=access.locations.map((site)=>site.stockName);
   const location=siteNames.includes(selected)||access.owner&&selected==="In Transit"?selected:"";
   const period=getDashboardPeriod(read("period",preferences.period),read("from"),read("to"));
   const group=read("group")==="month"?"month":read("group")==="week"?"week":"day";
-  const metric=read("metric")==="amount"?"amount":"quantity";
+  const metric=access.amounts&&read("metric")==="amount"?"amount":"quantity";
   const detail=read("detail");
   const view=(changes:Record<string,string>,anchor="")=>url("/admin",{
     location,period:period.key,from:period.key==="custom"?period.from:"",to:period.key==="custom"?period.to:"",group,metric,...changes,
@@ -115,33 +147,43 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
   const financeLink=access.owner?url("/admin/finance",{location,...dateFilter}):drill("payments");
   const outstandingLink=drill("outstanding");
   const serviceLink=(queue="",type="",status="",site=location)=>url("/admin/service",{entry:"1",queue,type,status,location:site});
-  const ledgerIds=new Set(access.owner?[]:employeeLedgers(user).map(({id})=>id));
+  const ledgers=access.owner?[]:employeeLedgers(user);
+  const ledgerIds=new Set(ledgers.map(({id})=>id));
+  const ledgerPath="/admin/administration/payments?module=finance";
+  const showAssignedAccounts=ledgers.length>0&&canOpen(ledgerPath);
   const accountLink=(id:number)=>access.owner||ledgerIds.has(id)?url("/admin/administration/payments/"+id,{module:"finance",month:period.to.slice(0,7)}):drill("account",{account:String(id)});
   const scopeLabel=location||(access.owner?"All locations":"Assigned locations");
   const liveLabel="Live · "+scopeLabel;
   const periodLabel=period.from===period.to?displayDate(period.from):displayDate(period.from)+" – "+displayDate(period.to);
   const defaultCash=data.balanceRows.find(({account})=>account.method==="Cash"&&account.location===(location||user.location))??data.balanceRows.find(({account})=>account.method==="Cash")??data.balanceRows[0];
   const actions:{label:string;icon:Icon;href:string}[]=[];
-  if(access.owner)actions.push(
-    {label:"Stock IN",icon:"box",href:"/admin/stock/in"},
-    {label:"New Sale",icon:"cart",href:"/admin/sales/new"},
-    {label:"Transfer",icon:"transfer",href:"/admin/transfers/new?purpose=Stock+Move"},
-  );
-  if(access.serviceCreate)actions.push({label:"New Service",icon:"tools",href:"/admin/service?receive=1"});
+  const stockEntry=access.transfers&&hasWorkspacePermission(user,"Stock Operations","Create")&&hasWorkspacePermission(user,"Stock Operations","Confirm");
+  if(canStartWorkspaceOperation(user,"Stock Operations"))actions.push({label:"Stock IN",icon:"box",href:"/admin/stock/in"});
+  if(canStartWorkspaceOperation(user,"Sales"))actions.push({label:"New Sale",icon:"cart",href:"/admin/sales/new"});
+  if(stockEntry)actions.push({label:"Stock Move",icon:"transfer",href:transferSubmenu("Stock Move")});
+  if(access.serviceCreate){
+    const serviceEntries=[
+      "/admin/service?entry=1&new=1",
+      url("/admin/service",{receive:"1",type:"Existing Customer Service"}),
+      url("/admin/service",{receive:"1",type:"External Customer Service"}),
+    ];
+    const entry=access.owner?"/admin/service?receive=1":serviceEntries.find(canOpen);
+    if(entry)actions.push({label:"New Service",icon:"tools",href:entry});
+  }
   if(access.serviceDone)actions.push({label:"Service Done",icon:"tools",href:serviceLink("complete")});
   if(access.serviceQC)actions.push({label:"Complete QC",icon:"condition",href:serviceLink("qc")});
-  if(access.owner)actions.push(
-    {label:"Component Movement",icon:"memory",href:"/admin/components?view=new"},
-    {label:"Return / Replacement",icon:"history",href:"/admin/replacements"},
-  );
+  if(canStartWorkspaceOperation(user,"Components"))actions.push({label:"Component Movement",icon:"memory",href:"/admin/components?view=new"});
+  if(hasWorkspacePermission(user,"Returns & Replacements","View"))actions.push({label:"Return / Replacement",icon:"history",href:"/admin/replacements"});
+  if(showAssignedAccounts)actions.push({label:"Payment Accounts",icon:"wallet",href:ledgerPath});
   if(access.owner&&defaultCash)actions.push(
     {label:"Amount IN",icon:"paymentIn",href:accountLink(defaultCash.account.id)+"&quick=receipt"},
     {label:"Amount OUT",icon:"paymentOut",href:accountLink(defaultCash.account.id)+"&quick=expense"},
   );
 
   const {tasks,inspections,transit}=dashboardTasks(data,access,drill,serviceLink,liveInventory("transit"));
+  const openLink=(href:string,content:ReactNode)=>canOpen(href)?<Link href={href}>{content}</Link>:content;
   const taskList=tasks.length?<ul className="db-tasks">{tasks.map((task)=><li key={task.name}>
-    <Link href={task.href}><StoreIcon name={taskIcon(task.name)}/><span>{task.name}</span><strong data-warning={task.warn}>{qty(task.count)}</strong><span aria-hidden="true">›</span></Link>
+    {openLink(task.href,<><StoreIcon name={taskIcon(task.name)}/><span>{task.name}</span><strong data-warning={task.warn}>{qty(task.count)}</strong><span aria-hidden="true">›</span></>)}
   </li>)}</ul>:<p className="db-empty">No pending actions for {scopeLabel.toLowerCase()}.</p>;
   const kpis:{label:string;icon:Icon;href:string;value:string;context:string;comparison?:ReactNode}[]=[];
   if(access.stock)kpis.push(
@@ -150,9 +192,11 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
   );
   if(access.sales)kpis.push(
     {label:"Units Sold",icon:"cart",href:salesLink,value:qty(data.completedQty),context:periodLabel,comparison:<Compare value={data.completedQty} prior={data.previouslySold} format={qty}/>},
+  );
+  if(access.sales&&access.amounts)kpis.push(
     {label:"Total Sales",icon:"chart",href:salesLink,value:money(data.salesAmount),context:periodLabel,comparison:<Compare value={data.salesAmount} prior={data.previousSales} format={money}/>},
   );
-  if(access.sales||access.finance)kpis.push({label:"Customer Outstanding",icon:"wallet",href:outstandingLink,value:money(data.due),context:liveLabel});
+  if(access.finance||access.sales&&access.amounts)kpis.push({label:"Customer Outstanding",icon:"wallet",href:outstandingLink,value:money(data.due),context:liveLabel});
 
   const physicalUnits=data.units.filter(isPhysical);
   const conditionRows=conditions.map((name)=>({name,count:physicalUnits.filter((unit)=>unit.condition===name).length}));
@@ -176,8 +220,8 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
     });
   });
   const sections:Partial<Record<DashboardSection,ReactNode>>={
-    quick:actions.length>0&&<Panel title="Quick Actions" id="quick-create">
-      <nav className="db-quick" aria-label="Quick actions">{actions.map((action)=><Link key={action.label} href={action.href}>
+    quick:actions.some(action=>canOpen(action.href))&&<Panel title="Quick Actions" id="quick-create">
+      <nav className="db-quick" aria-label="Quick actions">{actions.filter(action=>canOpen(action.href)).map((action)=><Link key={action.label} href={action.href}>
         <span><StoreIcon name={action.icon}/></span>{action.label}</Link>)}</nav>
     </Panel>,
     stock:<div className={access.stock?"db-pair db-inventory":"db-pair"}>
@@ -207,21 +251,21 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
         <div className="db-chart-controls">
           <nav aria-label="Sales grouping">{([["day","Daily"],["week","Weekly"],["month","Monthly"]] as const).map(([key,label])=>
             <Link key={key} href={view({group:key},"#sales-performance")} aria-current={group===key?"true":undefined}>{label}</Link>)}</nav>
-          <nav aria-label="Sales measure">{([["quantity","Sold quantity"],["amount","Sales amount"]] as const).map(([key,label])=>
-            <Link key={key} href={view({metric:key},"#sales-performance")} aria-current={metric===key?"true":undefined}>{label}</Link>)}</nav>
+          {access.amounts&&<nav aria-label="Sales measure">{([["quantity","Sold quantity"],["amount","Sales amount"]] as const).map(([key,label])=>
+            <Link key={key} href={view({metric:key},"#sales-performance")} aria-current={metric===key?"true":undefined}>{label}</Link>)}</nav>}
         </div>
         <SalesGraph points={data.trend} metric={metric}/>
         <p className="db-caption">Latest {data.trend.length} {group==="month"?"months":group==="week"?"weeks":"days"} in this range. Returns are deducted in the period recorded.</p>
       </Panel>
       <Panel title="Top-Selling Models" action={<span className="db-caption">{periodLabel}</span>}>
-        <Table label="Top-selling models" head={["Model","Sold Qty","Current Stock","Available Stock"]} rows={data.top.map((row)=>({
+        <Table label="Top-selling models" head={["Model","Sold Qty",...(access.stock?["Current Stock","Available Stock"]:[])]} rows={data.top.map((row)=>({
           key:row.key,cells:[access.owner&&row.href?<Link href={row.href+(location?"&location="+encodeURIComponent(location):"")}>{row.model}</Link>:row.model,
-            qty(row.sold),qty(row.stock),<span key="available" className={row.available<3?"db-warning":undefined}>{qty(row.available)}{row.available===0?" · Out of stock":row.available<3?" · Low":""}</span>],
+            qty(row.sold),...(access.stock?[qty(row.stock),<span key="available" className={row.available<3?"db-warning":undefined}>{qty(row.available)}{row.available===0?" · Out of stock":row.available<3?" · Low":""}</span>]:[])],
         }))}/>
-        {data.top.some((row)=>row.available<row.sold)&&<p className="db-caption">Review replenishment where available stock is below the selected period’s net units sold.</p>}
+        {access.stock&&data.top.some((row)=>row.available<row.sold)&&<p className="db-caption">Review replenishment where available stock is below the selected period’s net units sold.</p>}
       </Panel>
     </div>,
-    finance:(access.finance||access.service)&&<div className="db-pair">
+    finance:(access.finance||access.service||showAssignedAccounts)&&<div className="db-pair">
       {access.finance&&<Panel title="Finance Overview" action={<Link href={drill("accounts")}>View All Accounts</Link>}>
         <div className="db-finance-values">
           {access.sales&&<Link href={salesLink}><span>Total Sales</span><strong>{money(data.salesAmount)}</strong></Link>}
@@ -236,13 +280,14 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
           {access.owner&&<Link href={url("/admin/finance",{location,action:"closing"})+"#finance-entry"}>Record Cash Closing</Link>}</div>
         <p className="db-caption">IN and OUT follow the selected period. Recorded balances are current ledger totals. Bank verification is available in the individual ledger.</p>
       </Panel>}
-      {access.service&&<Panel title="Service Overview" action={<Link href={serviceLink()}>View Service</Link>}>
+      {!access.finance&&showAssignedAccounts&&<Panel title="Payment Accounts" action={<Link href={ledgerPath}>View accounts</Link>}>
+        <ul>{ledgers.map(({id,name})=><li key={id}>{openLink(accountLink(id),name)}</li>)}</ul>
+      </Panel>}
+      {access.service&&<Panel title="Service Overview" action={canOpen(serviceLink())?<Link href={serviceLink()}>View Service</Link>:undefined}>
         <Table label="Service by type and status" head={["Service Type","Pending","Under Service","QC Pending","Completed","Ready for Collection"]}
           rows={serviceTypes.map((type)=>({
-            key:type,cells:[<Link key={type} href={serviceLink("",type)}>{type==="Internal Service"?"Internal Inventory Service":type}</Link>,
-              ...[["active",""],["","Under Service"],["qc",""],["completed",""],["collection",""]].map(([queue,status])=><Link key={queue||status} href={serviceLink(queue,type,status)}>
-                {qty(data.jobs.filter((job)=>job.kind===type&&(status?job.status===status:matchesServiceQueue(job,queue))).length)}
-              </Link>)],
+            key:type,cells:[openLink(serviceLink("",type),type==="Internal Service"?"Internal Inventory Service":type),
+              ...[["active",""],["","Under Service"],["qc",""],["completed",""],["collection",""]].map(([queue,status])=>openLink(serviceLink(queue,type,status),qty(data.jobs.filter((job)=>job.kind===type&&(status?job.status===status:matchesServiceQueue(job,queue))).length)))],
           }))}/>
         <div className="db-statuses">{queueKeys.map((key)=>{
           const count=data.jobs.filter((job)=>matchesServiceQueue(job,key)).length;
@@ -250,9 +295,9 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
         })}<Link href={serviceLink("overdue")}>Overdue <strong className="db-warning">{qty(data.jobs.filter((job)=>matchesServiceQueue(job,"overdue")).length)}</strong></Link></div>
       </Panel>}
     </div>,
-    recent:(access.owner||access.finance||access.service||access.sales||access.stock)&&<Panel title="Recent Transactions"
-      action={<Link href={drill("recent")}>View All Transactions</Link>}>
-      {recentTable(data.recent.slice(0,10))}
+    recent:(access.owner||access.finance||access.service||access.sales||access.stock||access.transfers||access.components)&&<Panel title="Recent Transactions"
+      action={<Link href="/admin/transactions">View All Transactions</Link>}>
+      {recentTable(data.recent.slice(0,10),access.amounts,canOpen)}
     </Panel>,
   };
 
@@ -283,19 +328,19 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
           .map((row)=>({key:[row.id,row.site,row.bucket].join("-"),cells:[row.id,row.name,place(row.site),row.bucket,qty(row.quantity)]}))}/>,
     }:undefined,
     sales:()=>access.sales?{title:"Sales Records",body:<>
-      <div className="db-statuses">{data.salesBreakdown.map((row)=><span key={row.label}>{row.label} <strong>{qty(row.quantity)} · {money(row.amount)}</strong></span>)}
-        <span>Returns recorded <strong>{qty(data.returns)} · −{money(data.returnValue)}</strong></span>
+      <div className="db-statuses">{data.salesBreakdown.map((row)=><span key={row.label}>{row.label} <strong>{qty(row.quantity)}{access.amounts?" · "+money(row.amount):""}</strong></span>)}
+        <span>Returns recorded <strong>{qty(data.returns)}{access.amounts?" · −"+money(data.returnValue):""}</strong></span>
         {access.owner&&<Link href={url("/admin/sales",{location,...dateFilter})}>Open Sales</Link>}
       </div>
-      <Table label="Confirmed sale lines" head={["Date","Token / Product","Model",...(access.customerInfo?["Customer"]:[]),"Location","Qty","Amount","Sale Type"]}
+      <Table label="Confirmed sale lines" head={["Date","Token / Product","Model",...(access.customerInfo?["Customer"]:[]),"Location","Qty",...(access.amounts?["Amount"]:[]),"Sale Type"]}
         rows={data.periodSales.map((row,index)=>({key:String(index),cells:[displayDate(row.date),
           access.owner&&row.href?<Link key={index} href={row.href}>{row.token||"Open sale"}</Link>:row.token,
-          [row.brand,row.model].filter(Boolean).join(" "),...(access.customerInfo?[row.customer||"Not Recorded"]:[]),place(row.location),qty(row.quantity),money(row.amount),row.status,
+          [row.brand,row.model].filter(Boolean).join(" "),...(access.customerInfo?[row.customer||"Not Recorded"]:[]),place(row.location),qty(row.quantity),...(access.amounts?[money(row.amount)]:[]),row.status,
         ]}))}/>
-      {data.periodReturns.length>0&&<Table label="Returns in selected period" head={["Return Date","Token","Location","Qty","Deduction"]}
-        rows={data.periodReturns.map((row,index)=>({key:String(index),cells:[displayDate(row.date),row.token,place(row.location),qty(row.quantity),money(row.amount)]}))}/>}
+      {data.periodReturns.length>0&&<Table label="Returns in selected period" head={["Return Date","Token","Location","Qty",...(access.amounts?["Deduction"]:[])]}
+        rows={data.periodReturns.map((row,index)=>({key:String(index),cells:[displayDate(row.date),row.token,place(row.location),qty(row.quantity),...(access.amounts?[money(row.amount)]:[])]}))}/>}
     </>}:undefined,
-    outstanding:()=>access.sales||access.finance?{title:"Customer Outstanding",body:<Table label="Outstanding sale and service balances"
+    outstanding:()=>access.finance||access.sales&&access.amounts?{title:"Customer Outstanding",body:<Table label="Outstanding sale and service balances"
       head={["Record","Location","Payment Date","Outstanding"]} rows={[
         ...data.dueSales.map((row)=>({key:"sale"+row.id,cells:[access.owner?<Link key={row.id} href={"/admin/sales/"+row.id}>SALE-{row.id}</Link>:"SALE-"+row.id,
           place(row.location),displayDate(row.due),money(row.outstanding)]})),
@@ -317,14 +362,14 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
       }))}/>}:undefined,
     reconciliation:()=>access.owner?{title:"Reconciliation Issues",body:<Table label="Reconciliation issues" head={["Record","Issue","Details"]}
       rows={data.reconciliation.map((row)=>({key:row.key,cells:[<Link key={row.key} href={row.href}>{row.record}</Link>,row.type,row.detail]}))}/>}:undefined,
-    payments:()=>access.finance||access.sales?{title:read("kind")==="receipt"?"Money Received":read("kind")==="expense"?"Expenses":read("kind")==="closing"?"Cash Closings":"Finance Transactions",
+    payments:()=>access.finance||access.sales&&access.amounts?{title:read("kind")==="receipt"?"Money Received":read("kind")==="expense"?"Expenses":read("kind")==="closing"?"Cash Closings":"Finance Transactions",
       body:paymentTable(data.inPeriod.filter((row)=>!read("kind")||read("kind")===row.kind),access.owner,financeLink,access.finance)}:undefined,
     account:()=>account?{title:account.account.name,body:paymentTable(account.rows,access.owner,financeLink)}:undefined,
     accounts:()=>access.finance?{title:"Payment Accounts",body:<Table label="Active accounts" head={["Account","Location","Amount IN","Amount OUT","Recorded Balance"]}
       rows={data.balanceRows.map(({account,incoming,outgoing,balance})=>({key:String(account.id),cells:[
         <Link key={account.id} href={accountLink(account.id)}>{account.name}</Link>,account.shared?"Shared":place(account.location),money(incoming),money(outgoing),money(balance),
       ]}))}/>}:undefined,
-    recent:()=>access.owner||access.finance||access.service||access.sales||access.stock?{title:"All Transactions in Selected Period",body:recentTable(data.recent)}:undefined,
+    recent:()=>access.owner||access.finance||access.service||access.sales||access.stock||access.transfers||access.components?{title:"All Recent Transactions",body:recentTable(data.recent,access.amounts,canOpen)}:undefined,
   };
   const records=Object.hasOwn(drillPanels,detail)?drillPanels[detail]():undefined;
   return <main className="admin-dashboard-main business-dashboard">
@@ -344,7 +389,7 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
           <div><h2>Notifications</h2>{taskList}</div>
         </details>
         {actions.length>0&&<details className="db-popover db-create"><summary>+ Quick Create</summary><div>
-          {actions.map((action)=><Link key={action.label} href={action.href}><StoreIcon name={action.icon}/>{action.label}</Link>)}
+          {actions.filter(action=>canOpen(action.href)).map((action)=><Link key={action.label} href={action.href}><StoreIcon name={action.icon}/>{action.label}</Link>)}
         </div></details>}
         <details className="db-popover" id="dashboard-settings"><summary aria-label="Dashboard Settings" title="Dashboard Settings"><StoreIcon name="settings"/></summary>
           <div><h2>Dashboard Settings</h2>
@@ -370,6 +415,7 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
     {kpis.length>0&&<section aria-label="Business summary" className="db-kpis">{kpis.map((card)=><Link key={card.label} href={card.href} className="db-kpi">
       <span><StoreIcon name={card.icon}/>{card.label}</span><strong>{card.value}</strong><small>{card.context}</small>{card.comparison}
     </Link>)}</section>}
+    <B2BDashboardSummary user={user} from={period.from} to={period.to} showAmounts={access.amounts} canOpen={canOpen}/>
     {records&&<Panel id="dashboard-records" title={records.title} action={<Link href={view({})}>Close Records</Link>}>{records.body}</Panel>}
     {preferences.order.filter((key)=>!preferences.hidden.includes(key)&&sections[key]).map((key)=><div key={key}>{sections[key]}</div>)}
     <details id="account" className="db-panel db-account"><summary>Account</summary>
@@ -382,12 +428,12 @@ export function Dashboard({user,query}:{user:DashboardActor;query:Query}) {
   </main>;
 }
 
-function recentTable(rows:ReturnType<typeof dashboardData>["recent"]) {
-  return <Table label="Recent transactions" head={["Date & Time","Transaction Type","Reference","Token / Product","Location","Employee","Amount","Status"]}
+function recentTable(rows:ReturnType<typeof dashboardData>["recent"],showAmounts:boolean,canOpen:(href:string)=>boolean) {
+  return <Table label="Recent transactions" head={["Date & Time","Transaction Type","Reference","Token / Product","Location","Employee",...(showAmounts?["Amount"]:[]),"Status"]}
     rows={rows.map((row)=>({key:row.key,cells:[row.at?displayTimestamp(row.at*1000):displayDate(row.date),
       <span key="type" className="db-transaction-type"><StoreIcon name={taskIcon(row.type)}/>{row.type}</span>,
-      row.href?<Link key="record" href={row.href}>{row.reference||"Open record"}</Link>:row.reference||"Not Recorded",
-      row.item||"Not Recorded",row.location||"Not Recorded",row.employee||"Not Recorded",money(row.amount),
+      row.href&&canOpen(row.href)?<Link key="record" href={row.href} prefetch={false}>{row.reference||"Open record"}</Link>:row.reference||"Not Recorded",
+      row.item||"Not Recorded",row.location||"Not Recorded",row.employee||"Not Recorded",...(showAmounts?[money(row.amount)]:[]),
       <span key="status" className="db-tag" data-status={row.status}>{row.status}</span>,
     ]}))}/>;
 }

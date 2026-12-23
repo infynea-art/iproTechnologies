@@ -1,5 +1,6 @@
 "use client";
 
+import { AmountInput } from "@/app/components/amount-input";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
 import { flushSync } from "react-dom";
@@ -285,11 +286,11 @@ export function Catalog({ categories, products, enquiryUrl, callUrl }: CatalogPr
             })}
             <label>
               Minimum price (₹)
-              <input name="minimum-price" type="number" min="1" placeholder="e.g. 15000" />
+              <AmountInput name="minimum-price" min="1" placeholder="e.g. 15,000" />
             </label>
             <label>
               Maximum price (₹)
-              <input name="budget" type="number" min="1" placeholder="e.g. 35000" />
+              <AmountInput name="budget" min="1" placeholder="e.g. 35,000" />
             </label>
             <label>
               Minimum stock

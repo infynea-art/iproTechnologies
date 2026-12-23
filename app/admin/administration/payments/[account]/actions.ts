@@ -8,6 +8,7 @@ import { accountLedgerRows,affectAccount,reconcileAccount, saveLedgerChange } fr
 
 function refresh() {
   revalidatePath("/admin");
+  revalidatePath("/admin/transactions");
   revalidatePath("/admin/finance");
   revalidatePath("/admin/reports");
   revalidatePath("/admin/administration/payments");

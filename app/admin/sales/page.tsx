@@ -1,3 +1,5 @@
+import { canStartWorkspaceOperation,canViewFullWorkspace } from "@/lib/workspace-policy.mjs";
+import { EmployeeModule } from "@/app/admin/employee-module";
 import { historyPageSize } from "@/lib/history-pagination";
 import { referenceSearch, operationNumber } from "@/lib/operation-references";
 import { salesHistoryRows, saleDisplayReference } from "@/lib/sales-history";
@@ -8,9 +10,10 @@ import { DateInput } from "@/app/components/date-input";
 import { Fragment, Suspense } from "react";
 import Link from "next/link";
 import Form from "next/form";
+import { employeeSubmenus } from "@/lib/employee-navigation";
 import { readAdminSession } from "@/app/admin/session";
-import { notFound, redirect } from "next/navigation";
-import { saleAccountActivity, saleLocations, saleTableExists } from "@/lib/workspace-sales.mjs";
+import { redirect } from "next/navigation";
+import { saleSalespersonSql, saleAccountActivity, saleLocations, saleTableExists } from "@/lib/workspace-sales.mjs";
 import { staffDb } from "@/lib/staff-db.mjs";
 import { dateToday } from "@/lib/service-workflow";
 
@@ -26,8 +29,10 @@ export default function SalesHistory(props: PageProps<"/admin/sales">) {
 async function SalesHistoryContent({ searchParams }: PageProps<"/admin/sales">) {
   const owner = await readAdminSession();
   if (!owner) redirect("/admin/login");
-  if (owner.role !== "Owner / Super Admin") notFound();
+  if(!canViewFullWorkspace(owner))return <EmployeeModule actor={owner} module="Sales" path="/admin/sales" query={await searchParams}/>;
   const params = await searchParams;
+  const submenus=employeeSubmenus(owner);
+  const showNewSale=canStartWorkspaceOperation(owner,"Sales")&&(!submenus||submenus.includes("/admin/sales/new"));
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 120) : "";
   const location = typeof params.location === "string" && saleLocations.includes(params.location) ? params.location : "";
   const from = typeof params.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(params.from) ? params.from : "";
@@ -82,7 +87,7 @@ async function SalesHistoryContent({ searchParams }: PageProps<"/admin/sales">) 
   const sales = exists ? db.prepare(`
     SELECT s.id,s.sold_on,s.location,${refunded} AS refunded,${paymentDetails ? netBilled : "s.total"} AS total,${paymentDetails ? netReceived : "s.received"} AS received,s.outstanding,s.expected_on,s.outstanding_reason,${paymentMethods} AS methods,
       json_extract(s.customer_snapshot,'$.name') AS customer,json_extract(s.customer_snapshot,'$.phone') AS phone,
-      u.name AS seller,(SELECT group_concat(stock_id, ', ') FROM workspace_sale_lines WHERE sale_id=s.id) AS items
+      ${saleSalespersonSql()} AS seller,(SELECT group_concat(stock_id, ', ') FROM workspace_sale_lines WHERE sale_id=s.id) AS items
     FROM workspace_sales s JOIN workspace_users u ON u.id=s.seller_id
     WHERE 1=1 ${where} ORDER BY ${sortBy}s.sold_on DESC,s.id DESC LIMIT ? OFFSET ?
   `).all(...args,size,(current-1)*size) as Sale[] : [];
@@ -91,7 +96,7 @@ async function SalesHistoryContent({ searchParams }: PageProps<"/admin/sales">) 
     return `/admin/sales?${new URLSearchParams({ q,location,from,to,status,...(paymentDetails ? {view:"payments",sort} : {}),...(context ? {module: context} : {}),page:String(target) })}`;
   }
   return <main className="admin-inventory">
-    {!paymentDetails && <nav className="admin-pagination" aria-label="Sales navigation"><Link href="/admin/sales/new">New Sale</Link></nav>}
+    {!paymentDetails&&showNewSale && <nav className="admin-pagination" aria-label="Sales navigation"><Link href="/admin/sales/new">New Sale</Link></nav>}
     <h1>{paymentDetails ? "Payment Details" : status === "outstanding" ? "Outstanding Payments" : status === "voided" ? "Voided Sales" : status === "paid" ? "Paid Sales" : "Sales History"}</h1>
     {params.removed === "1" && <p role="status">Sale entry voided and stock restored.</p>}
     <Fragment key={JSON.stringify([q,location,from,to,status,sort,paymentDetails,context])}>

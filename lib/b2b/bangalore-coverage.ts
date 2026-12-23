@@ -1,0 +1,30 @@
+export const bangaloreCoverage = [
+  ["HSR Layout", "All HSR sectors, Agara, Harlur, Somasundarapalya, Kasavanahalli"],
+  ["Koramangala", "All blocks, Ejipura, Adugodi, Vivek Nagar, Neelasandra"],
+  ["BTM Layout", "Madiwala, Tavarekere, Silk Board, Bommanahalli, Hongasandra, Bilekahalli"],
+  ["SP Road", "Nagarathpete, Chickpet, Avenue Road, KR Market, Kalasipalya, Majestic, Gandhinagar, Cottonpet, Chamarajpet"],
+  ["Jayanagar", "All blocks, Basavanagudi, Hanumanthanagar, Wilson Garden"],
+  ["JP Nagar", "All phases, Bannerghatta Road, Arekere, Hulimavu, Gottigere, Konanakunte, Anjanapura"],
+  ["Banashankari", "All stages, Girinagar, Padmanabhanagar, Kumaraswamy Layout, Uttarahalli, Chikkalasandra, Subramanyapura, ISRO Layout"],
+  ["MG Road", "Brigade Road, Commercial Street, Shivajinagar, Richmond Town, Shantinagar, Residency Road, Cunningham Road, Vasanth Nagar"],
+  ["Indiranagar", "Domlur, Ulsoor, Old Airport Road, New Thippasandra, Jeevan Bima Nagar, Kodihalli, Murugeshpalya"],
+  ["Marathahalli", "Kundalahalli, Mahadevapura, Doddanekundi, Kaggadasapura, CV Raman Nagar, Vimanapura"],
+  ["Whitefield", "ITPL, EPIP Zone, Brookefield, Hoodi, Kadugodi, Hope Farm, Belathur, Varthur, Gunjur"],
+  ["Bellandur & Sarjapur", "Sarjapur Road, Kadubeesanahalli, Devarabisanahalli, Panathur, Doddakannelli, Carmelaram, Kaikondrahalli, Dommasandra, Sarjapur"],
+  ["KR Puram", "Ramamurthy Nagar, TC Palya, Ayyappa Nagar, Pai Layout, Battarahalli, Hallehalli, Seegehalli"],
+  ["Kammanahalli", "Kalyan Nagar, HRBR Layout, HBR Layout, Banaswadi, Hennur, Horamavu, Kothanur, Lingarajapuram, Frazer Town, Cox Town"],
+  ["Hebbal", "RT Nagar, Sanjay Nagar, Ganganagar, Nagawara, Manyata Tech Park, Thanisandra, Sahakar Nagar, Kodigehalli, Amruthahalli"],
+  ["Yelahanka", "Yelahanka New Town, Kogilu, Jakkur, Vidyaranyapura, Doddabommasandra, Attur, Rajanukunte, Hesaraghatta"],
+  ["Rajajinagar", "Malleshwaram, Yeshwanthpur, Mathikere, Srirampura, Seshadripuram, Mahalakshmi Layout, Nandini Layout, Basaveshwaranagar"],
+  ["Peenya", "Peenya Industrial Area, Dasarahalli, Jalahalli, Nagasandra, Bagalagunte, Abbigere, Chikkabanavara"],
+  ["Vijayanagar & Kengeri", "Chandra Layout, Attiguppe, Nagarbhavi, Mallathahalli, Magadi Road, Kamakshipalya, Sunkadakatte, RR Nagar, Mysore Road, Kengeri, Kumbalgodu", "Kengeri"],
+  ["Electronic City", "All phases, Doddathoguru, Neeladri Nagar, Hosa Road, Kudlu Gate, Singasandra, Begur, Akshayanagar, Veerasandra"],
+  ["Bommasandra & Anekal", "Bommasandra Industrial Area, Hebbagodi, Chandapura, Jigani, Bannerghatta, Attibele, Anekal, Hennagara, Suryanagar"],
+] as const;
+
+export const bangaloreRuralCoverage = [
+  ["Devanahalli", "Airport surroundings within the district, Vijayapura, Avathi, Kundana, Channarayapatna"],
+  ["Doddaballapur", "Doddaballapur Industrial Area, Apparel Park, Bashettihalli, Doddabelavangala, Tubagere, Madhure", "Doddaballapura"],
+  ["Hoskote", "Hoskote Industrial Area, Sulibele, Nandagudi, Jadigenahalli, Anugondanahalli"],
+  ["Nelamangala", "Dabaspet, Dabaspet Industrial Area, Arishinakunte, Budihal, Thyamagondlu, Sompura, Shivagange"],
+] as const;

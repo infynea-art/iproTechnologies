@@ -1,13 +1,22 @@
+import { DeleteDraftButton } from "@/app/admin/delete-draft-button";
+import { readOperationDraft } from "@/lib/operation-drafts";
+import { findServiceDevices } from "./actions";
+import type { ServiceIntakeDraft,ServiceWorkDraft } from "./service-forms";
+import { pairedServiceQC,serviceAndQCLabel,serviceIssueSummary } from "@/lib/service-workflow";
+import { serviceShareItem,stockItemsWhatsAppMessage } from "@/lib/transfer-whatsapp";
+import { EmployeeModule } from "@/app/admin/employee-module";
 import { TransactionType } from "@/app/admin/components/transaction-type";
 import { StockOperationReceipt } from "@/app/admin/components/stock-operation-receipt";
 import { recordedServiceHistory, type RecordedService } from "@/lib/recorded-service-history";
 import { workspaceRecordLink } from "@/lib/data-checks";
 import { historyPageSize } from "@/lib/history-pagination";
 import "../sales/[reference]/sale-workspace.css";
-import { operationMessage, WhatsAppShare } from "@/app/admin/components/whatsapp-share";
+import { WhatsAppShare } from "@/app/admin/components/whatsapp-share";
 import { matchesServiceQueue,serviceQueue } from "@/lib/dashboard/data";
 import { accountAvailableTo,canUseLocation,canViewWorkspaceService,configuredQC,documentReferences,hasWorkspacePermission,masterOptions,transactionLocationsFor } from "@/lib/workspace-policy.mjs";
 import { componentMovements,componentActions } from "@/lib/workspace-components";
+import { OpenInventoryQC } from "../inventory/inventory-controls";
+import { filterUnits, inventoryEvents, inventoryUnits } from "@/lib/workspace-inventory";
 import { primaryInventoryBrands } from "../inventory/section-links";
 import { WorkspaceTable } from "@/app/admin/workspace-table";
 import { operationDate, displayDate, displayTimestamp, displayDatesInText } from "@/lib/date-format";
@@ -21,8 +30,9 @@ import { readAdminSession } from "../session";
 import { quantityProducts } from "@/lib/quantity-receipts.mjs";
 import { salePaymentAccounts } from "@/lib/workspace-sales.mjs";
 import { transferLocation } from "@/lib/stock-transfers.mjs";
-import { dateToday, internalSpecFields, locationLabel, moneyLabel, operationFields, operationLabels, serviceLocations, serviceTypes, stageFields, type Job, type ServiceEvent } from "@/lib/service-workflow";
-import { currentInternalSpecs, deviceHistory, internalServiceMoveRequired, lookupServiceDevices, pendingTransferIssues, pendingServiceIssues, effectiveEvents, listServiceJobs, serviceJob, serviceIssues, serviceDisplayNote, serviceOperations, serviceReturnLocations, serviceTotals } from "@/lib/workspace-service";
+import { permanentDeletionScope } from "@/lib/staff-db.mjs";
+import { dateToday, internalSpecFields, isInventoryQCSetup, locationLabel, moneyLabel, operationFields, operationLabels, serviceLocations, serviceTypes, stageFields, type Job, type ServiceEvent } from "@/lib/service-workflow";
+import { canCompleteInventoryQC,canCorrectService,qcResults,currentInternalSpecs, deviceHistory, internalServiceMoveRequired, lookupServiceDevices, pendingTransferIssues, pendingServiceIssues, effectiveEvents, listServiceJobs, serviceJob, serviceIssues, serviceDisplayNote, serviceOperations, serviceReturnLocations, serviceTotals } from "@/lib/workspace-service";
 import { DeleteServiceForm, PrintService, ReceiveForm, StageForm } from "./service-forms";
 import "./service.css";
 
@@ -42,9 +52,11 @@ export default function ServicePage({ searchParams }: { searchParams:Promise<Que
 async function Content({ searchParams }: { searchParams:Promise<Query> }) {
   const actor = await readAdminSession();
   if (!actor) redirect("/admin/login");
-  if (!canViewWorkspaceService(actor)) notFound();
+  if (!canViewWorkspaceService(actor)) return <EmployeeModule actor={actor} module="Service & QC" path="/admin/service" query={await searchParams}/>;
   const query = await searchParams;
   const id = param(query,"job");
+  const qcWorkspace=param(query,"qc")==="1";
+  if(qcWorkspace&&!id)return <QCWorkspace actor={actor} query={query}/>;
   const canEnter = hasWorkspacePermission(actor,"Service & QC","Create");
   const entry = !id && param(query,"entry") === "1";
   const receiving = !id && param(query,"receive") === "1" && !entry;
@@ -60,6 +72,12 @@ async function Content({ searchParams }: { searchParams:Promise<Query> }) {
   const initialType = newInternal ? serviceTypes[0] : selectedType;
   const enabledTypes=masterOptions("Service Types",[...serviceTypes]);
   const categories = (initialType ? [initialType] : customerTypes).filter((kind)=>enabledTypes.includes(kind));
+  const savedDraft=opening?readOperationDraft<ServiceIntakeDraft>(actor.id,"service-intake:"+(initialType??"")):undefined;
+  const availableDraft=savedDraft&&categories.includes(savedDraft.type)&&(!savedDraft.fields.location||canUseLocation(actor,savedDraft.fields.location))?savedDraft:undefined;
+  const intakeDraft=param(query,"draft")==="1"?availableDraft:undefined;
+  const draftDevice=intakeDraft?.deviceKey&&intakeDraft.deviceSearch?
+    (await findServiceDevices(intakeDraft.type,intakeDraft.deviceSearch,intakeDraft.deviceCustomer??"")).find(device=>device.key===intakeDraft.deviceKey):undefined;
+  const draftHref=url(newInternal?{entry:"1",new:"1",draft:"1"}:{receive:"1",type:initialType??"",draft:"1"});
   const allowedLocations=transactionLocationsFor("service",serviceLocations).filter((site)=>canUseLocation(actor,site));
   const history = entry && !newInternal;
   const serviceType = history ? serviceTypes.find((kind) => kind === param(query,"type")) : selectedType;
@@ -123,16 +141,18 @@ async function Content({ searchParams }: { searchParams:Promise<Query> }) {
   });
   const saved = id && !recordedDetail ? serviceJob(id) : null;
   const selectedJob = recordedDetail?.job ?? saved?.job;
+  if(qcWorkspace&&id&&!selectedJob&&permanentDeletionScope("service-job").has(id))redirect(url({qc:"1"}));
   if (id && (!selectedJob || !canUseLocation(actor,selectedJob.intake.location))) notFound();
   const last = Math.max(1,Math.ceil(records.length/historyPageSize));
   const page = Math.min(last,Math.max(1,Number.parseInt(param(query,"page"),10)||1));
   const pageHref = (target:number)=>url({entry:"1",q:queryText,type:serviceType??"",status,location,queue,from,to,
     sort:oldest?"oldest":"latest",page:String(target)});
   if (recordedDetail) return <RecordedServiceDetails entry={recordedDetail} business={actor.business}
-    owner={actor.role==="Owner / Super Admin"} tab={param(query,"tab")}/>;
+    owner={actor.role==="Owner / Super Admin"} tab={param(query,"tab")} qcWorkspace={qcWorkspace}/>;
   const editable = actor.role === "Owner / Super Admin";
 
   return <main className="admin-inventory service-workspace">
+    {qcWorkspace&&<Link href={url({qc:"1"})}>QC Pending &amp; Done</Link>}
     {!id && <header className="service-header service-no-print">
       <h1>{newInternal ? "New Internal Service" : entry ? "Service History" : selectedType || "Customer Service"}</h1>
     </header>}
@@ -154,8 +174,14 @@ async function Content({ searchParams }: { searchParams:Promise<Query> }) {
         })}
       </nav>
     </section>}
-    {opening&&categories.length>0&&<ReceiveForm key={initialType ?? "customer-service"} id={`SVC-${randomUUID().replaceAll("-","").slice(0,20).toUpperCase()}`} today={dateToday()}
-      user={actor.name} location={allowedLocations.includes(transferLocation(actor.location))?transferLocation(actor.location):allowedLocations[0]??""} locations={allowedLocations} categories={categories} initialDevice={initialDevice}
+    {availableDraft&&<div className="service-actions">
+      {intakeDraft?<span role="status">Saved draft loaded.</span>:<Link href={draftHref}>Resume saved draft</Link>}
+      {hasWorkspacePermission(actor,"Service & QC","Delete Draft")&&
+        <DeleteDraftButton key={availableDraft.id} scope={"service-intake:"+(initialType??"")} request={availableDraft.id}/>}
+    </div>}
+    {opening&&categories.length>0&&<ReceiveForm key={intakeDraft?.id??initialType??"customer-service"} draft={intakeDraft}
+      id={intakeDraft?.id??`SVC-${randomUUID().replaceAll("-","").slice(0,20).toUpperCase()}`} today={dateToday()}
+      user={actor.name} location={allowedLocations.includes(transferLocation(actor.location))?transferLocation(actor.location):allowedLocations[0]??""} locations={allowedLocations} categories={categories} initialDevice={intakeDraft?draftDevice:initialDevice}
       initialType={initialType} />}
     {initialType && <section id="pending-service-jobs" className="admin-card service-card service-no-print" aria-label="Pending service jobs">
       <h2>Pending Service Jobs</h2>
@@ -211,8 +237,103 @@ async function Content({ searchParams }: { searchParams:Promise<Query> }) {
     {receiving && <section className="admin-card service-card"><h2>Received service history</h2>
       <JobsTable jobs={records} editable={editable} />
     </section>}
-    {saved && <JobDetails saved={saved} actor={actor} correction={param(query,"correct")} editing={param(query,"edit")==="1"}
-      deleting={param(query,"delete")==="1"} mode={param(query,"mode")} showHistory={param(query,"history")==="1"} estimateOnly={param(query,"print") === "estimate"} />}
+    {saved && <JobDetails saved={saved} actor={actor} auditId={param(query,"auditId")} correction={param(query,"correct")} editing={param(query,"edit")==="1"}
+      deleting={param(query,"delete")==="1"} mode={param(query,"mode")} showHistory={qcWorkspace||param(query,"history")==="1"} qcWorkspace={qcWorkspace} estimateOnly={param(query,"print") === "estimate"} />}
+  </main>;
+}
+
+function QCWorkspace({actor,query}:{actor:NonNullable<Awaited<ReturnType<typeof readAdminSession>>>;query:Query}) {
+  const search=param(query,"q");
+  const term=search.trim().replace(/^token\s*#?\s*/i,"").toLowerCase();
+  const status=param(query,"status");
+  const location=param(query,"location");
+  const jobs=listServiceJobs().filter(job=>canUseLocation(actor,job.intake.location));
+  const results=qcResults(jobs.map(job=>job.id));
+  const references=documentReferences("service");
+  const activeTokens=new Set(jobs.filter(job=>job.kind==="Internal Service"&&job.status!=="Service Done")
+    .map(job=>job.device.token?.toLowerCase()));
+  const units=inventoryUnits();
+  type QCRow={key:string;reference:string;token:string;model:string;location:string;date:string;inspector?:string;condition?:string;
+    status:"pending"|"done"|"failed";href?:string;editHref?:string;orphan?:boolean;completeHref?:string};
+  const qcEdit=canCorrectService(actor);
+  const rows:QCRow[]=jobs.flatMap(job=>{
+    const result=results.get(job.id);
+    const pending=job.status==="QC Pending";
+    if(!pending&&!result)return [];
+    const target=url({qc:"1",job:job.id,history:"1"});
+    return [{key:job.id,reference:references.get(job.id)??job.id,token:job.device.token??"",model:[job.device.brand,job.device.model].filter(Boolean).join(" "),
+      location:pendingJobLocation(job),date:pending?historyDate(job):result?.detail.date||historyDate(job),
+      status:pending?"pending":result?.detail.result==="Pass"?"done":"failed",
+      inspector:pending?undefined:result?.detail.inspector,condition:pending?undefined:result?.detail.condition,
+      href:target+"#service-history",
+      completeHref:pending&&serviceOperations(actor,job).includes("qc")?url({qc:"1",job:job.id,mode:"qc"})+"#update-job":undefined,
+      editHref:result&&qcEdit?url({qc:"1",job:job.id,correct:result.id})+"#update-job":undefined}];
+  });
+  for(const entry of recordedServiceHistory()){
+    const {job}=entry;
+    if(!entry.qc||!canUseLocation(actor,job.intake.location))continue;
+    rows.push({key:job.id,reference:entry.reference,token:job.device.token??"",model:job.device.model,
+      location:pendingJobLocation(job),date:historyDate(job),status:"done",
+      href:url({qc:"1",job:job.id}),
+      editHref:actor.role==="Owner / Super Admin"&&entry.editHref?workspaceRecordLink(entry.editHref):undefined});
+  }
+  for(const unit of filterUnits(units,{status:"qc"})){
+    if(activeTokens.has(unit.token.toLowerCase())||!canUseLocation(actor,unit.site))continue;
+    rows.push({key:`pending:${unit.token}`,reference:"",token:unit.token,model:[unit.brand,unit.model].join(" "),
+      location:unit.site,date:"",status:"pending",
+      href:"/admin/inventory?"+new URLSearchParams({token:unit.token}),orphan:canCompleteInventoryQC(actor,unit.site)});
+  }
+  // Some imported QC records have a token transaction but no service job.
+  if(actor.role==="Owner / Super Admin"&&/^\d+$/.test(term)&&!rows.some(row=>row.token===term&&row.status==="done")){
+    const unit=units.find(item=>item.token===term);
+    for(const event of inventoryEvents(units,[],{kind:"laptop",items:[term],detailHistory:true})){
+      if(!event.historical||event.type!=="QC Completion")continue;
+      const site=transferLocation(event.to)||transferLocation(event.from)||unit?.site||"";
+      if(!canUseLocation(actor,site))continue;
+      rows.push({key:event.key,reference:event.reference,token:term,model:event.itemName??"",location:site,date:event.date,
+        status:"done",inspector:event.details?.["QC Checked By"]||event.details?.["QC Done By"]||event.details?.Inspector||event.actor,condition:event.condition,href:event.href});
+    }
+  }
+  const filtered=rows.filter(row=>(!status||row.status===status)&&(!location||row.location===location)&&
+    (!term||[row.reference,row.token,row.model].some(value=>value.toLowerCase().includes(term))))
+    .sort((a,b)=>b.date.localeCompare(a.date)||b.token.localeCompare(a.token,"en",{numeric:true}));
+  const last=Math.max(1,Math.ceil(filtered.length/historyPageSize));
+  const page=Math.min(last,Math.max(1,Number.parseInt(param(query,"page"),10)||1));
+  const pageHref=(page:number)=>url({qc:"1",q:search,status,location,page:String(page)});
+  const locations=[...new Set(rows.map(row=>row.location).filter(Boolean))].sort();
+  return <main className="admin-inventory service-workspace">
+    <h1>QC Pending &amp; Done</h1>
+    {param(query,"deleted")==="1"&&<p role="status">QC record deleted.</p>}
+    {param(query,"reopened")==="1"&&<p role="status">QC completion removed. The laptop is back in Service and QC Pending.</p>}
+    <section className="admin-card service-card">
+      <Form key={JSON.stringify([search,status,location])} className="service-grid service-filter" action={route} scroll={false}>
+        <input type="hidden" name="qc" value="1"/>
+        <label className="admin-field">Search<input name="q" type="search" defaultValue={search} placeholder="Token, model or reference"/></label>
+        <label className="admin-field">Status<select name="status" defaultValue={status}>
+          <option value="">All QC records</option><option value="pending">QC Pending</option><option value="done">QC Done</option><option value="failed">QC Failed</option>
+        </select></label>
+        <label className="admin-field">Location<select name="location" defaultValue={location}>
+          <option value="">All locations</option>{locations.map(site=><option value={site} key={site}>{locationLabel(site)}</option>)}
+        </select></label>
+        <div className="service-actions"><button className="admin-primary">Apply filters</button><Link href={url({qc:"1"})}>Clear filters</Link></div>
+      </Form>
+      {filtered.length?<div className="admin-stock-table admin-history-table service-table"><WorkspaceTable>
+        <thead><tr>{["Reference","Token","Laptop / device","Location","Date","QC done by","Condition","Status","Actions"].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{filtered.slice((page-1)*historyPageSize,page*historyPageSize).map(row=><tr key={row.key}>
+          <td>{row.reference}</td><td>{row.token}</td><td>{row.model}</td><td>{locationLabel(row.location)}</td><td>{displayDate(row.date)}</td>
+          <td>{row.inspector}</td><td>{row.condition}</td><td>{row.status==="pending"?"QC Pending":row.status==="done"?"QC Done":"QC Failed"}</td>
+          <td><div className="service-actions">
+            {row.href&&<Link href={row.href}>View history</Link>}
+            {row.completeHref&&<Link href={row.completeHref}>Complete QC</Link>}
+            {row.orphan&&<OpenInventoryQC token={row.token}/>}
+            {row.editHref&&<Link href={row.editHref}>Edit QC</Link>}
+          </div></td>
+        </tr>)}</tbody>
+      </WorkspaceTable></div>:<p className="service-empty">No QC records match these filters.</p>}
+      {last>1&&<nav className="admin-pagination" aria-label="QC history pages">
+        {page>1&&<Link href={pageHref(page-1)}>Previous</Link>}<span>Page {page} of {last}</span>{page<last&&<Link href={pageHref(page+1)}>Next</Link>}
+      </nav>}
+    </section>
   </main>;
 }
 
@@ -273,7 +394,7 @@ function JobsTable({jobs,combinedHistory=false,pendingQueue=false,editable,quick
   </div>;
 }
 
-function RecordedServiceDetails({entry,business,owner,tab}:{entry:RecordedService;business:string;owner:boolean;tab:string}) {
+function RecordedServiceDetails({entry,business,owner,tab,qcWorkspace}:{entry:RecordedService;business:string;owner:boolean;tab:string;qcWorkspace:boolean}) {
   const {job,reference,moveHref,qc,source,destination,editHref}=entry;
   const model=job.device.model;
   const date=historyDate(job);
@@ -284,13 +405,13 @@ function RecordedServiceDetails({entry,business,owner,tab}:{entry:RecordedServic
     ["Status",job.status],["QC",qc?"Completed":""],
   ];
   return <main className="admin-inventory service-workspace">
-    <StockOperationReceipt title="Internal Service" number={reference} date={date} business={business} href={jobUrl(job.id)} tab={tab}
-      history={{label:"Service History",href:url({entry:"1"})}} fields={fields}
+    <StockOperationReceipt title="Internal Service" number={reference} date={date} business={business} href={qcWorkspace?url({qc:"1",job:job.id}):jobUrl(job.id)} tab={tab}
+      history={qcWorkspace?{label:"QC Pending & Done",href:url({qc:"1"})}:{label:"Service History",href:url({entry:"1"})}} fields={fields}
       items={[{line:1,name:model || "Laptop",description:[job.device.token ?? ""].filter(Boolean),quantity:1,unit_price:null}]}
       actions={<>
         {owner && <Link href={moveHref}>View Service Move</Link>}
         {owner && editHref && <Link href={workspaceRecordLink(editHref)}>Edit</Link>}
-        <WhatsAppShare message={operationMessage(`Internal Service · ${reference}`,date,fields)}/>
+        <WhatsAppShare message={stockItemsWhatsAppMessage(`Internal Service · ${reference}`,date,fields,[serviceShareItem(job.device,entry.fields)],"Device")}/>
       </>}>
       <section className="admin-card service-card">
         <h2>Service &amp; QC details</h2>
@@ -304,8 +425,8 @@ function DetailList({ data }: { data:[string,string | undefined][] }) {
   return <dl className="service-details">{data.filter(([,value]) => value).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,estimateOnly }: {
-  saved:NonNullable<ReturnType<typeof serviceJob>>; actor:NonNullable<Awaited<ReturnType<typeof readAdminSession>>>; correction:string; editing:boolean; deleting:boolean; mode:string; showHistory:boolean; estimateOnly:boolean;
+function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,estimateOnly,qcWorkspace,auditId }: {
+  saved:NonNullable<ReturnType<typeof serviceJob>>; actor:NonNullable<Awaited<ReturnType<typeof readAdminSession>>>; correction:string; editing:boolean; deleting:boolean; mode:string; showHistory:boolean; estimateOnly:boolean;qcWorkspace:boolean;auditId:string;
 }) {
   const {job,events,photos} = saved;
   const {id,device,intake} = job;
@@ -323,12 +444,16 @@ function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,e
   const deletable = editable && (!job.intake.stockReceipt || job.status==="Service Done");
   const editEvent = customer ? effective.find((event) => event.action === "receive") :
     effective.findLast((event) => event.action === "work" || event.action === "complete" || event.action === "receive");
-  const target = editable ? editing ? editEvent : effective.find((event) => event.id === correction) : undefined;
-  const products = quantityProducts().map((item) => ({ id:item.id,name:item.name,category:item.category,available:item.balances[intake.location] ?? 0 }));
+  const latestQC=effective.findLast(event=>event.action==="qc"||event.action==="qc-reversed");
+  const qcEvent=latestQC?.action==="qc"?latestQC:undefined;
+  const selectedCorrection=editing?(qcWorkspace?qcEvent:editEvent):effective.find(event=>event.id===correction);
+  const target=selectedCorrection&&(selectedCorrection.action==="qc"?canCorrectService(actor)&&job.status!=="Deleted":editable)
+    ?selectedCorrection:undefined;
+  const products = quantityProducts().map((item) => ({ id:item.id,name:item.name,category:item.category,specifications:item.specifications,available:item.balances[intake.location] ?? 0 }));
   const accounts = salePaymentAccounts().filter((account)=>accountAvailableTo(account,intake.location,actor)).map(({id,name,method}) => ({id,name,method}));
   const currentSpecs = customer ? {} : currentInternalSpecs(job);
-  const specDefaults = Object.fromEntries(internalSpecFields.map(({name}) => [name,currentSpecs[name]]));
-  const qcDefaults = Object.fromEntries(internalSpecFields.map(({name}) => [name,completion?.detail[name] || currentSpecs[name]]));
+  const specDefaults = {serial:currentSpecs.serial,...Object.fromEntries(internalSpecFields.map(({name}) => [name,currentSpecs[name]]))};
+  const qcDefaults = {serial:currentSpecs.serial,...Object.fromEntries(internalSpecFields.map(({name}) => [name,completion?.detail[name] || currentSpecs[name]])),RAM:currentSpecs.RAM,SSD:currentSpecs.SSD};
   const issues = customer ? [] : serviceIssues(job,events).filter(issue=>serviceDisplayNote(job,issue.problem));
   const reportedProblem = serviceDisplayNote(job,intake.problem);
   const outsideRemarks = !customer && job.status==="Outside Service" ? serviceDisplayNote(job,intake.remarks) : "";
@@ -338,8 +463,9 @@ function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,e
       (showHistory && ["start","wait","send","return"].includes(operation)));
   const model = [device.brand,device.series,device.model].filter(Boolean).join(" ") || "Laptop";
   const linkedComponents = componentMovements().filter((entry)=>entry.state==="posted" && entry.input.job===job.id);
-  const canRecordComponent = actor.role==="Owner / Super Admin" && Boolean(customer||job.device.token) &&
-    !["Deleted","Service Done","Delivered","Returned Without Repair","Outside Service"].includes(job.status);
+  const paired=pairedServiceQC(events.map(event=>({jobId:id,event})));
+  const correctedPairs=new Map([...paired.completions].map(([completion,event])=>[completion,effective.find(entry=>entry.id===event.id)??event]));
+  const canCompleteTogether=!customer&&serviceOperations(actor,{...job,status:"QC Pending"}).includes("qc");
   const formProps = { job,issues,today:dateToday(),user:actor.name,products,accounts,balance:totals.balance };
 
   return <div className={estimateOnly ? "service-estimate-only" : undefined}>
@@ -351,16 +477,18 @@ function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,e
         </div></header>
         <nav className="sale-workspace-toolbar" aria-label="Service actions">
       {job.status!=="Deleted" &&
-        <WhatsAppShare message={operationMessage(`${job.kind} · ${documentReferences("service").get(id) || id}`,intake.date,[
-          ["Customer name",device.customer],["Contact number",device.phone],["Model",[device.brand,device.series,device.model].filter(Boolean).join(" ")],
-          ["Specifications",device.specifications],["Location",intake.location],["Customer location",device.customerLocation],
-          ["Token",device.token],["Reported problem",reportedProblem],["Received from",intake.sender],
-        ])}/>
+        <WhatsAppShare message={stockItemsWhatsAppMessage(`${job.kind} · ${documentReferences("service").get(id) || id}`,intake.date,[
+          ["Customer name",device.customer],["Contact number",device.phone],
+          ["Location",intake.location],["Customer location",device.customerLocation],
+          ["Reported problem",reportedProblem],["Received from",intake.sender],
+        ],[serviceShareItem(device,currentSpecs)],"Device")}/>
       }
-        {(customer || showHistory) && <PrintService />}{!customer && !showHistory && <Link href={url({job:id,history:"1"}) + "#service-history"}>View service history</Link>}{editable && <><Link href={url({job:id,edit:"1"}) + "#update-job"}>Edit</Link></>}{deletable&&<Link href={url({job:id,delete:"1"}) + "#delete-job"} data-danger="true">Delete</Link>}{customer && estimate && <Link href={url({job:id,print:"estimate"})}>Print estimate view</Link>}{estimateOnly && <Link href={jobUrl(id)}>Full record</Link>}</nav></div>
+        {(customer || showHistory) && <PrintService />}{!customer && !showHistory && <Link href={url({job:id,history:"1"}) + "#service-history"}>View service history</Link>}{qcWorkspace&&qcEvent&&canCorrectService(actor) ? <Link href={url({job:id,qc:"1",correct:qcEvent.id})+"#update-job"}>Edit QC</Link>
+          : editable&&!qcWorkspace&&<Link href={url({job:id,edit:"1"})+"#update-job"}>Edit</Link>}{deletable&&<Link href={url({job:id,delete:"1",qc:qcWorkspace?"1":""}) + "#delete-job"} data-danger="true">Delete</Link>}{customer && estimate && <Link href={url({job:id,print:"estimate"})}>Print estimate view</Link>}{estimateOnly && <Link href={jobUrl(id)}>Full record</Link>}</nav></div>
     <section className="admin-card service-card service-job-summary">
       <div className="service-heading"><div><h2>{customer ? model : `Token ${device.token || device.key}`}</h2></div><span className="service-status">{job.status}</span></div>
       {!customer && <h3>{model}</h3>}
+      {/^(?:[1-9]\d*)$/.test(auditId)&&<Link className="service-no-print" href={"/admin/audit?id="+auditId}>Back to Audit</Link>}
       {!customer && device.token && actor.role === "Owner / Super Admin" && <Link className="service-no-print"
         href={`/admin/inventory?token=${encodeURIComponent(device.token)}#inventory-history`}>View Token Transaction History</Link>}
       <DetailList data={[
@@ -386,10 +514,9 @@ function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,e
       {!!photos.length && <div className="service-actions service-no-print">{photos.map((photo) => <a key={photo.id} target="_blank" rel="noreferrer" href={`${route}/photos?id=${photo.id}`}>{photo.name}</a>)}</div>}
 
     </section>
-    {(linkedComponents.length>0 || canRecordComponent) &&
+    {linkedComponents.length>0 &&
       <section className="admin-card service-card service-no-print">
         <h2>Component Movements</h2>
-        {canRecordComponent && <Link href={"/admin/components?"+new URLSearchParams({view:"new",token:job.device.token??"",job:job.id})}>Record component movement</Link>}
         {(device.currentRAM!==undefined||device.currentSSD!==undefined) && <DetailList data={[
           ["Current RAM",device.currentRAM===undefined?"":device.currentRAM||"None"],
           ["Current SSD",device.currentSSD===undefined?"":device.currentSSD||"None"],
@@ -398,10 +525,10 @@ function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,e
           <Link href={`/admin/components?view=history&entry=${entry.id}`}>{displayDate(entry.date)} · {componentActions[entry.input.action]} · {entry.input.product}</Link>
         </li>)}</ul>}
       </section>}
-    {deletable && deleting && <section id="delete-job" className="admin-card service-card service-no-print"><h2>Delete service record</h2><DeleteServiceForm job={job} /></section>}
+    {deletable && deleting && <section id="delete-job" className="admin-card service-card service-no-print"><h2>{!customer&&qcEvent?.detail.result==="Pass"&&job.status==="Service Done"?"Delete QC completion":"Delete service record"}</h2><DeleteServiceForm job={job} qcWorkspace={qcWorkspace} qcCompletion={!customer&&qcEvent?.detail.result==="Pass"&&job.status==="Service Done"}/></section>}
     {!customer && (showHistory || job.intake.stockReceipt || (issues.length > 1 && !visibleActions.length)) && !!issues.length && <section className="admin-card service-card"><h2>Current issues</h2>
-      <ul className="service-issues">{issues.map(({id,problem,outcome,notes,workedBy}) => <li key={id}>
-        <strong>{problem}</strong><span>{outcome}{workedBy && ` · ${workedBy}`}{notes && ` · ${notes}`}</span>
+      <ul className="service-issues">{issues.map(issue => <li key={issue.id}>
+        {serviceIssueSummary(issue)}
       </li>)}</ul>
     </section>}
     {estimate && (customer || showHistory) && <section className="admin-card service-card service-estimate">
@@ -426,24 +553,33 @@ function JobDetails({ saved,actor,correction,editing,deleting,mode,showHistory,e
     </section>}
     {!estimateOnly && (visibleActions.length > 0 || target) && <section id="update-job" className="admin-card service-card service-no-print">
       <h2>Update job</h2>
-      {target && <StageForm key={`correct:${job.version}:${target.id}`} {...formProps} operation="correct" target={target} request={randomUUID()} />}
-      {visibleActions.map((operation) => <StageForm key={`${job.version}:${operation}`} {...formProps} operation={operation} initiallyOpen={shortcut===operation} returnLocations={operation==="return" && !customer && transferLocation(intake.location)==="Other" ? serviceReturnLocations(actor) : undefined} estimate={estimate} approval={approval}
-        masterChoices={{technician:masterOptions("Technicians"),provider:masterOptions("External Service Providers")}} qcChecks={operation==="qc"?configuredQC("Laptop"):undefined} defaults={operation === "bill" ? totals.bill?.detail : !customer && (operation === "qc" || operation === "complete") ? operation === "qc" ? qcDefaults : specDefaults : undefined} request={randomUUID()} />)}
+      {target && <StageForm key={`correct:${job.version}:${target.id}`} {...formProps} operation="correct" qcWorkspace={qcWorkspace} target={target} request={randomUUID()} />}
+      {visibleActions.map((operation) => {
+        const saved=operation==="work"||operation==="complete"?readOperationDraft<ServiceWorkDraft>(actor.id,`service-work:${id}:${operation}`):undefined;
+        const draft=saved?.version===String(job.version)?saved:undefined;
+        return <StageForm key={`${job.version}:${operation}`} {...formProps} draft={draft} operation={operation} canDeleteDraft={hasWorkspacePermission(actor,"Service & QC","Delete Draft")} initiallyOpen={shortcut===operation} returnLocations={operation==="return" && !customer && transferLocation(intake.location)==="Other" ? serviceReturnLocations(actor) : undefined} estimate={estimate} approval={approval}
+        masterChoices={{technician:masterOptions("Technicians"),provider:masterOptions("External Service Providers")}} completeWithQC={operation==="complete"&&canCompleteTogether} qcChecks={operation==="qc"||operation==="complete"&&canCompleteTogether?configuredQC("Laptop"):undefined} defaults={operation === "bill" ? totals.bill?.detail : !customer && (operation === "qc" || operation === "complete") ? operation === "qc" ? qcDefaults : specDefaults : undefined} request={randomUUID()} />;})}
     </section>}
     {(customer || showHistory) && <section id="service-history" className="admin-card service-card service-full-record">
       <h2>Service, custody &amp; transaction history</h2>
-      <ol className="service-history">{[...events].reverse().map((event) => <li key={event.id}>
-        <div className="service-heading"><div><strong>{event.action === "receive" ? customer ? "Laptop received" : "Service job opened" : event.action === "correct" ? "Authorized correction" : event.action === "delete" ? "Record deleted" : operationLabels[event.action]}</strong>
-          <p className="service-subtle">{[displayTimestamp(event.at),event.actor,serviceDisplayNote(job,event.status)].filter(Boolean).join(" · ")}</p></div>
-          {editable && event.action !== "correct" && event.action !== "delete" && <Link className="service-no-print" href={url({job:id,correct:event.id}) + "#update-job"}>Correct</Link>}</div>
+      <ol className="service-history">{events.map(event=>event.action==="qc"?effective.find(entry=>entry.id===event.id)??event:event).filter(event=>!paired.qcIds.has(event.id)&&(!qcEvent||!isInventoryQCSetup(event))).reverse().map((event) => <li key={event.id}>
+        <div className="service-heading"><div><strong>{correctedPairs.has(event.id)?serviceAndQCLabel:event.action === "receive" ? customer ? "Laptop received" : isInventoryQCSetup(event) ? "QC Pending" : "Service job opened" : event.action === "correct" ? "Authorized correction" : event.action === "delete" ? "Record deleted" : event.action === "move" ? "Stock Move" : operationLabels[event.action]}</strong>
+          <p className="service-subtle">{[displayTimestamp(event.at),(event.action==="qc"?event.detail.inspector:"")||event.actor,serviceDisplayNote(job,correctedPairs.get(event.id)?.status??event.status)].filter(Boolean).join(" · ")}</p></div>
+          {editable && event.action !== "correct" && event.action !== "delete" && event.action !== "move" && event.action !== "qc-reversed" && <Link className="service-no-print" href={url({job:id,correct:event.id,...(qcWorkspace?{qc:"1"}:{})}) + "#update-job"}>Correct</Link>}</div>
         <DetailList data={Object.entries(event.detail).filter(([key]) => customer || event.action !== "receive" || key === "problem" || key === "remarks").map(([key,value]) => [
           event.action in operationFields ? stageFields(event.action as keyof typeof operationFields,customer).find((field) => field.name === key)?.label ?? key : key.replace(/([A-Z])/g," $1"),
           key === "location" ? locationLabel(value) : ["date","expected"].includes(key) ? displayDate(value) : serviceDisplayNote(job,value),
         ])} />
+        {correctedPairs.has(event.id)&&(()=>{
+          const qc=correctedPairs.get(event.id)!;
+          return <><DetailList data={[["QC Done By",qc.detail.inspector],["QC Result",qc.detail.result],
+            ["Condition After QC",qc.detail.condition],["OS Installation",qc.detail["OS Installation"]]]}/>
+            {editable&&<Link className="service-no-print" href={url({job:id,correct:qc.id,...(qcWorkspace?{qc:"1"}:{})})+"#update-job"}>Correct QC</Link>}</>;
+        })()}
         {event.changes && <DetailList data={Object.entries(event.changes).map(([key,value]) => [key,["date","expected"].includes(key) ? displayDate(value) : value])} />}
         {event.target && <small>Corrects {displayTimestamp(events.find((entry) => entry.id === event.target)?.at ?? event.at)}</small>}
         <IssueList event={event} />
-        {!!event.issueUpdates?.length && <ul>{event.issueUpdates.filter(issue=>serviceDisplayNote(job,issue.problem)).map(({id,problem,outcome,notes,workedBy}) => <li key={id}>{problem} · {outcome}{workedBy && ` · ${workedBy}`}{notes && ` · ${notes}`}</li>)}</ul>}
+        {!!event.issueUpdates?.length && <ul>{event.issueUpdates.filter(issue=>serviceDisplayNote(job,issue.problem)).map(issue => <li key={issue.id}>{serviceIssueSummary(issue)}</li>)}</ul>}
         {!!event.laptopParts?.length && <ul>{event.laptopParts.map((part,index) => <li key={index}>
           <strong>{part.part} · {part.action}</strong> · {part.before || "Unrecorded"} → {part.after}
           {part.scrap && <> · Scrap laptop{part.sourceReference && ` · ${part.sourceReference}`}</>}

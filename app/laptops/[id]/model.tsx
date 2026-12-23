@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { availableQuantity, getListing } from "@/lib/inventory";
+import { storefrontListing } from "@/lib/storefront-catalogue";
 import { storefrontProduct } from "@/lib/storefront-specs";
 import { StoreHeader } from "../../store-shell";
 import type { Product } from "@/lib/products";
 
 export function publishedLaptop(id: string) {
-  const listing = getListing(id);
+  const listing = storefrontListing(id);
   if (!listing?.published || listing.product.category !== "laptops") notFound();
-  return { ...listing, product: storefrontProduct({ ...listing.product, qty: availableQuantity(listing) }) };
+  return { ...listing, product: storefrontProduct(listing.product) };
 }
 
 export function ModelHeader({ product, page }: { product: Product; page: "photos" | "details" }) {

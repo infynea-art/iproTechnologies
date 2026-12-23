@@ -84,7 +84,7 @@ export function reconciliationIssues():Issue[] {
     href:inventoryUrl({token:unit.token}),
   });
   for(const product of quantityProducts()) {
-    for(const [bucket,balances] of [["Usable",product.balances],["Faulty",product.faulty],["Reserved",product.reserved],["In repair",product.repair]] as const) {
+    for(const [bucket,balances] of [[product.serviceHold?"Service":"Usable",product.balances],["Faulty",product.faulty],["Reserved",product.reserved],["In repair",product.repair]] as const) {
       for(const [site,count] of Object.entries(balances))if(count<0)issues.push({
         key:[product.id,site,bucket].join("-"),type:"Negative stock",record:product.name,
         detail:`${bucket} at ${site}: ${count}`,href:inventoryUrl({product:product.id}),

@@ -1,3 +1,5 @@
+import { canViewFullWorkspace } from "@/lib/workspace-policy.mjs";
+import { EmployeeModule } from "@/app/admin/employee-module";
 import { Suspense } from "react";
 import Link from "next/link";
 import Form from "next/form";
@@ -28,7 +30,7 @@ export default function ReportsPage(props:PageProps<"/admin/reports">) {
 async function ReportsContent({searchParams}:PageProps<"/admin/reports">) {
   const actor=await readAdminSession();
   if(!actor)redirect("/admin/login");
-  if(actor.role!=="Owner / Super Admin")notFound();
+  if(!canViewFullWorkspace(actor))return <EmployeeModule actor={actor} module="Reports" path="/admin/reports" query={await searchParams}/>;
   const params=await searchParams;
   const search=new URLSearchParams();
   for(const [key,value] of Object.entries(params))for(const item of Array.isArray(value)?value:value?[value]:[])search.append(key,item);
@@ -55,7 +57,7 @@ async function ReportsContent({searchParams}:PageProps<"/admin/reports">) {
       </div>
       <StoreIcon name={(section?.icon??"chart") as Parameters<typeof StoreIcon>[0]["name"]}/>
     </header>
-    {!section&&<div className="reports-categories">
+    {!section&&<div className="reports-categories"><Link href="/admin/b2b#employee-report"><StoreIcon name="users"/><strong>B2B Reports</strong><span>Employee performance and territory coverage.</span><span aria-hidden="true">→</span></Link>
       {reportCategories.map((category)=><Link href={href({categoryId:category.id})} key={category.id}>
         <StoreIcon name={category.icon}/><strong>{category.label}</strong><span>{category.description}</span><span aria-hidden="true">→</span>
       </Link>)}

@@ -1,28 +1,34 @@
-import { operationMessage, WhatsAppShare } from "@/app/admin/components/whatsapp-share";
+import { stockItemsWhatsAppMessage } from "@/lib/transfer-whatsapp";
+import { EditRecordedReceipt } from "./edit-receipt";
+import { WhatsAppShare } from "@/app/admin/components/whatsapp-share";
 import Link from "next/link";
 import { ReceiptItemRows } from "./receipt-item-rows";
 import { HistoryItems } from "@/app/admin/components/history-items";
 import { StockOperationReceipt } from "@/app/admin/components/stock-operation-receipt";
-import { WorkspaceTable } from "@/app/admin/workspace-table";
-import { workspaceRecordLink } from "@/lib/data-checks";
 import { displayDate } from "@/lib/date-format";
-import { amountLabel } from "@/lib/record-display";
+import { WorkspaceTable } from "@/app/admin/workspace-table";
 import type { RecordedReceipt } from "@/lib/recorded-receipts";
 import { recordedAmount } from "@/lib/recorded-sales";
 
-export type ReceiptDetailLine = RecordedReceipt["lines"][number] & {editHref?:string;editLabel?:string};
+export type ReceiptDetailLine = RecordedReceipt["lines"][number] & {editHref?:string;editLabel?:string;receiptId?:string;sourceIndex?:number};
 type ReceiptLine = ReceiptDetailLine;
 type ReceiptDetails = Omit<RecordedReceipt,"lines"> & {lines:ReceiptLine[]};
 type Field = [string,string|number|null|undefined];
 const specificationFields = ["Brand","Series","Model","Processor Brand","Processor","Variant","RAM","RAM Upgrade Option",
   "SSD","Graphics","Screen Size","Resolution","Touch / Non Touch","Keyboard Backlight","Condition"];
 const mainSpecs = ["Processor","RAM","SSD"];
+const fieldAliases:Record<string,string[]> = {
+  "Touch / Non Touch":["Touch","Touch / NOn Touch"],
+  "Keyboard Backlight":["Keyboard BL"],
+};
+const specificationValue=(line:ReceiptLine,label:string)=>line.fields[label] ||
+  fieldAliases[label]?.map(alias=>line.fields[alias]).find(Boolean) || "";
 
 function configurationGroups(lines:ReceiptLine[]) {
   const groups = new Map<string,ReceiptLine[]>();
   for (const line of lines) {
     const key = line.laptop && line.model && line.identifiers.length
-      ? JSON.stringify([line.date,line.location,line.category,line.model,...specificationFields.map(label=>line.fields[label] ?? "")]
+      ? JSON.stringify([line.date,line.location,line.category,line.model,...specificationFields.map(label=>specificationValue(line,label))]
         .map(value=>value.trim().toLowerCase().replace(/\s+/g," ")))
       : String(line.index);
     const group = groups.get(key) ?? [];
@@ -40,21 +46,48 @@ function identifiersOf(lines:ReceiptLine[]) {
   return [...new Set(lines.flatMap(line=>line.identifiers))];
 }
 
-function StockIdentifiers({line}:{line:ReceiptLine}) {
-  return <div className="receipt-token-links">{line.identifiers.map(id=><Link key={id}
-    href={`/admin/inventory?${new URLSearchParams({[line.laptop?"token":"product"]:id})}#inventory-history`}>{id}</Link>)}</div>;
+function StockIdentifiers({line,identifiers=line.identifiers,showSerial=false}:{line:ReceiptLine;identifiers?:string[];showSerial?:boolean}) {
+  return <div className="receipt-token-links">{identifiers.map(id=><Link key={id}
+    href={`/admin/inventory?${new URLSearchParams({[line.laptop?"token":"product"]:id})}#inventory-history`}>{id}</Link>)}
+    {showSerial&&line.fields["Serial Number"]&&<small className="receipt-inline-serial">Serial: <span>{line.fields["Serial Number"]}</span></small>}
+  </div>;
 }
 
-function EditLink({line}:{line:ReceiptLine}) {
-  const href=line.edit ? workspaceRecordLink(line.edit) : line.editHref;
-  return href && <Link href={href}
-    aria-label={line.editLabel ?? (line.identifiers.length ? `Edit ${line.identifiers.join(", ")}` : "Edit receiving details")}>{line.editLabel ?? "Edit"}</Link>;
+function receiptLineEditHref(line:ReceiptLine,editor:string) {
+  return line.edit||line.detailEdit ? editor : line.editHref;
 }
 
-export function RecordedReceiptDetails({receipt,business,tab,href,deletable,manageDeletion}:{
-  receipt:ReceiptDetails;business:string;tab:unknown;href?:string;deletable?:{href:string;reference:string}[];manageDeletion?:boolean;
+function ReceiptUnitDetails({lines}:{lines:ReceiptLine[]}) {
+  return <div className="admin-stock-table receipt-unit-table" role="region" aria-label="Token specifications" tabIndex={0}>
+    <WorkspaceTable compact>
+      <thead><tr>{["Token number","Model","Processor","RAM","SSD","Graphics","Touch","Location","Serial number"]
+        .map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{lines.flatMap(line=>{
+        const identifiers=line.identifiers.length?line.identifiers:[null];
+        const serial=identifiers.length===1?line.fields["Serial Number"]:"";
+        return identifiers.map(identifier=><tr key={`${line.index}:${identifier??""}`}>
+          <td>{identifier&&<StockIdentifiers line={line} identifiers={[identifier]}/>}</td>
+          <td>{line.fields.Model||line.model}</td>
+          <td>{line.fields.Variant||line.fields.Processor}</td>
+          <td>{line.fields.RAM}</td>
+          <td>{line.fields.SSD}</td>
+          <td>{line.fields.Graphics}</td>
+          <td>{specificationValue(line,"Touch / Non Touch")}</td>
+          <td>{line.location}</td>
+          <td>{serial}</td>
+        </tr>);
+      })}</tbody>
+    </WorkspaceTable>
+  </div>;
+}
+
+export function RecordedReceiptDetails({receipt,business,tab,href,deletable,manageDeletion,editing=false,corrected=false,canEdit=false,canDelete=canEdit}:{
+  receipt:ReceiptDetails;business:string;tab:unknown;href?:string;deletable?:{href:string;reference:string}[];manageDeletion?:boolean;editing?:boolean;corrected?:boolean;canEdit?:boolean;canDelete?:boolean;
 }) {
   const groups = configurationGroups(receipt.lines);
+  const page=href??`/admin/stock/in/${receipt.id}`;
+  const editHref=page+(page.includes("?")?"&":"?")+"edit=1#receipt-editor";
+  const editableLines=receipt.lines.filter(line=>line.edit||line.detailEdit||line.editHref);
   const receivingFields:[string,string][] = [
     ["Location",receipt.location],["Received by",receipt.author],
     ...["Supplier","Purchase Reference"].map((label):[string,string]=>[label,
@@ -69,13 +102,20 @@ export function RecordedReceiptDetails({receipt,business,tab,href,deletable,mana
       href={href ?? `/admin/stock/in/${receipt.id}`} tab={tab} fields={receivingFields} items={items}
       history={{label:"Stock IN History",href:href ? "/admin/transfers?"+new URLSearchParams({purpose:"Stock IN",date:receipt.date}) : "/admin/stock/in"}}
       actions={<>
-        {receipt.lines.some(line=>line.edit || line.editHref) && <Link href="#receipt-editor">Edit Receipt</Link>}
-        <WhatsAppShare message={operationMessage(`Stock IN · ${receipt.number}`,receipt.date,[
-          ["Receiving location",receipt.location],["Quantity",receipt.quantity],
-          ...groups.map((lines):[string,string]=>[lines[0].model || lines[0].category || "Item",identifiersOf(lines).join(", ")]),
-        ])}/>
-        {!!deletable?.length && <Link href="#receipt-delete" data-danger="true">Delete Receipt</Link>}
+        {canEdit&&editableLines.length>0&&<Link href={editHref}>Edit Receipt</Link>}
+        {canDelete&&!!deletable?.length&&<Link href={page+"&delete=1#receipt-delete"} data-danger="true">Delete Receipt</Link>}
+        <WhatsAppShare message={stockItemsWhatsAppMessage(`Stock IN · ${receipt.number}`,receipt.date,[
+          ["Receiving location",receipt.location],
+        ],receipt.lines.map(line=>({kind:line.laptop?"laptop":"quantity",name:line.model,category:line.category,
+          fields:line.fields,reference:line.identifiers.join(", "),quantity:line.quantity})),"Items received")}/>
       </>}>
+      {corrected&&<p role="status">Correction recorded.</p>}
+      {editing&&canEdit&&<section className="admin-card" id="receipt-editor">
+        <h2>Receipt corrections</h2>
+        {editableLines.map(line=>line.edit||line.detailEdit?
+          <EditRecordedReceipt key={line.index} receiptId={line.receiptId??receipt.id} line={line} index={line.sourceIndex??line.index} grouped={Boolean(href)}/>:
+          <p key={line.index}><Link href={line.editHref!} replace>Edit {line.model||"posted receipt"}</Link></p>)}
+      </section>}
       <section className="admin-card">
         <h2>Receiving details</h2>
         <Values compact values={[
@@ -83,7 +123,7 @@ export function RecordedReceiptDetails({receipt,business,tab,href,deletable,mana
           ["Quantity",receipt.quantity],["Configurations",groups.length>1 ? groups.length : null],
           ...receivingFields.filter(([label])=>label!=="Location"),
         ]}/>
-        <div className="admin-stock-table receipt-configuration-table" id="receipt-editor">
+        <div className="admin-stock-table receipt-configuration-table">
           <table className="admin-fit-table" role="table">
           <thead role="rowgroup"><tr role="row">{["Token / Product ID","Item & specifications","Category","Quantity","Actions"]
             .map(label=><th key={label} scope="col" role="columnheader">{label}</th>)}</tr></thead>
@@ -92,38 +132,29 @@ export function RecordedReceiptDetails({receipt,business,tab,href,deletable,mana
             const ids=identifiersOf(lines);
             const grouped=lines.length>1;
             const specs=mainSpecs.map(label=>first.fields[label]).filter(Boolean);
+            const remarks=new Map<string,string[]>();
+            const editLinks=new Map<string,ReceiptLine>();
+            for(const line of lines){
+              const note=line.remarks.trim();
+              if(note)remarks.set(note,[...new Set([...(remarks.get(note)??[]),...line.identifiers])]);
+              const link=receiptLineEditHref(line,editHref);
+              if(link&&!editLinks.has(link))editLinks.set(link,line);
+            }
             return <ReceiptItemRows key={first.index}
-              identifiers={grouped ? <HistoryItems rangeAfter={1} items={[{reference:ids.join(", "),identifiers:ids,name:"",kind:"laptop"}]}/> : <StockIdentifiers line={first}/>}
-              item={<><strong>{first.model}</strong>{specs.length>0 && <p>{specs.join(" · ")}</p>}</>}
-              category={first.category} quantity={quantityOf(lines)} actions={!grouped && <EditLink line={first}/>}
-              details={<>
-                  <Values values={specificationFields.filter(label=>!mainSpecs.includes(label)).map(label=>[label,first.fields[label]])}/>
-                  <div className="admin-stock-table receipt-units-table">
-                    <WorkspaceTable compact>
-                      <thead><tr>{["Token / Product ID","Item details","Actions"].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
-                      <tbody>{lines.map(line=><tr key={line.index}>
-                        <td><StockIdentifiers line={line}/></td>
-                        <td><Values values={[
-                          ["Transaction date",line.date!==receipt.date ? displayDate(line.date) : ""],
-                          ["Location",line.location!==receipt.location ? line.location : ""],
-                          ["Serial number",line.fields["Serial Number"]],["QC completed",line.fields["QC Completed"]],
-                          ["Supplier",line.fields.Supplier],["Purchase reference",line.fields["Purchase Reference"]],
-                          ["Unit purchase cost",amountLabel(line.fields["Unit Purchase Cost (INR)"])],
-                          ["Supplier payment account",line.fields["Supplier Payment Account"]],
-                          ["Supplier payment date",displayDate(line.fields["Supplier Payment Date"])],
-                          ["Supplier amount paid",amountLabel(line.fields["Supplier Amount Paid (INR)"])],
-                          ["Supplier payment reference",line.fields["Supplier Payment Ref"]],["Remarks",line.remarks],
-                        ]}/></td>
-                        <td><EditLink line={line}/></td>
-                      </tr>)}</tbody>
-                    </WorkspaceTable>
-                  </div>
-              </>}/>
+              identifiers={grouped ? <HistoryItems rangeAfter={1} items={[{reference:ids.join(", "),identifiers:ids,name:"",kind:"laptop"}]}/> : <StockIdentifiers line={first} showSerial={first.laptop&&ids.length===1}/>}
+              item={<><strong>{first.model}</strong>{specs.length>0&&<p>{specs.join(" · ")}</p>}
+                {[...remarks].map(([note,tokens])=><p key={note}>
+                  <strong>{grouped&&tokens.length&&tokens.length<ids.length?`Remarks for ${tokens.join(", ")}`:"Remarks"}</strong>{" · "}{note}
+                </p>)}
+              </>}
+              category={first.category} quantity={quantityOf(lines)} actions={canEdit&&[...editLinks].map(([link,line])=>
+                <Link key={link} href={link}>{editLinks.size>1&&line.identifiers.length?`Edit ${line.identifiers.join(", ")}`:line.editLabel??"Edit"}</Link>)}
+              details={<ReceiptUnitDetails lines={lines}/>} />
           })}</tbody>
           </table>
         </div>
       </section>
-      {!!deletable?.length && <details className="admin-card" id="receipt-delete" open={manageDeletion}>
+      {canDelete&&manageDeletion&&!!deletable?.length && <details className="admin-card" id="receipt-delete" open={manageDeletion}>
         <summary>Delete a posted receipt</summary>
         <ul>{deletable.map(receipt=><li key={receipt.href}>
           <Link href={receipt.href+"?delete=1#receipt-delete"}>Delete {receipt.reference}</Link>

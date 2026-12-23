@@ -1,4 +1,7 @@
 "use client";
+import { AmountInput } from "@/app/components/amount-input";
+
+import { useUnsavedEntry } from "@/app/admin/unsaved-entry";
 
 import { useActionState,useEffect,useId,useRef,useState,type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -12,7 +15,7 @@ type LedgerKind="receipt"|"expense"|"transfer";
 type Account={id:number;name:string;method:string;location:string;shared:boolean};
 type Entry={id:string;version:number;date:string;location:string;category:string;party:string;description:string;amount:number;destination:number|null;reference:string;notes:string;status:string};
 
-export function AccountDialog({label,children,icon,tone,autoOpen=false}:{label:string;children:ReactNode;icon?:Parameters<typeof StoreIcon>[0]["name"];tone?:string;autoOpen?:boolean}) {
+export function AccountDialog({label,children,icon,tone,autoOpen=false,dialogClassName}:{label:string;children:ReactNode;icon?:Parameters<typeof StoreIcon>[0]["name"];tone?:string;autoOpen?:boolean;dialogClassName?:string}) {
   const id=useId();
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(autoOpen&&!dialog.current?.open)dialog.current?.showModal();},[autoOpen]);
@@ -20,7 +23,7 @@ export function AccountDialog({label,children,icon,tone,autoOpen=false}:{label:s
     <button type="button" className={icon?"account-quick-tile":undefined} data-tone={tone} onClick={()=>dialog.current?.showModal()}>
       {icon&&<span className="account-quick-icon"><StoreIcon name={icon}/></span>}<span>{label}</span>
     </button>
-    <dialog ref={dialog} aria-labelledby={id} className="account-dialog">
+    <dialog ref={dialog} aria-labelledby={id} className={["account-dialog",dialogClassName].filter(Boolean).join(" ")}>
       <div className="account-dialog-title"><h2 id={id}>{label}</h2><button type="button" onClick={()=>dialog.current?.close()}>Close</button></div>
       {children}
     </dialog>
@@ -29,6 +32,7 @@ export function AccountDialog({label,children,icon,tone,autoOpen=false}:{label:s
 
 export function LedgerActionForm({action,children,request}:{action:Action;children:ReactNode;request:string}) {
   const [state,submit,pending]=useActionState(action,{});
+  const markUnsaved=useUnsavedEntry(state.ok?state:undefined);
   const form=useRef<HTMLFormElement>(null);
   const router=useRouter();
   useEffect(()=>{
@@ -37,7 +41,7 @@ export function LedgerActionForm({action,children,request}:{action:Action;childr
       router.refresh();
     }
   },[state,router]);
-  return <form ref={form} action={submit} className="account-form" aria-busy={pending}>
+  return <form ref={form} onChange={markUnsaved} action={submit} className="account-form" aria-busy={pending}>
     <input name="request" type="hidden" value={request}/>
     {children}
     {state.error&&<p role="alert">{state.error}</p>}
@@ -67,7 +71,7 @@ export function EntryForm({action,request,account,accounts,kind,location,today,b
         {accounts.filter((row)=>row.id!==account.id).map((row)=><option key={row.id} value={row.id}>{accountLabel(row)}</option>)}
       </select></label>}
       <label className="admin-field">Name / Description<input name="description" maxLength={160} defaultValue={entry?.description} required/></label>
-      <label className="admin-field">Amount<input name="amount" type="number" value={value} onChange={(event)=>setValue(event.target.value)} min=".01" max="99999999.99" step=".01" required/></label>
+      <label className="admin-field">Amount<AmountInput name="amount" value={value} onValueChange={setValue} min=".01" max="99999999.99" required/></label>
       <label className="admin-field">Payment Reference<select name="reference" defaultValue={oldReference||(account.method==="Cash"?"Cash":"Account")}>
         <option value="Cash">Cash</option><option value="Account">Account</option>
         {oldReference&&!["Cash","Account"].includes(oldReference)&&<option value={oldReference}>{oldReference}</option>}

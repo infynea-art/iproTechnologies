@@ -1,3 +1,5 @@
+import { CustomerReturnShare } from "@/app/admin/components/whatsapp-share";
+import { serviceAndQCLabel } from "@/lib/service-workflow";
 import { activityLocation,activityTitle,simplePayment,transactionTone } from "@/lib/record-display";
 import { TransactionType } from "@/app/admin/components/transaction-type";
 import type { ReactNode } from "react";
@@ -31,12 +33,12 @@ function HistoryFields({ fields, highlighted = false }: { fields: Field[]; highl
 
 const excludedSpecifications = new Set([
   "token no.", "token number", "brand", "series", "model", "processor", "variant", "ram", "ssd",
-  "serial number", "serial no.", "condition", "current condition", "location", "current location", "status", "received date", "sold amount",
+  "serial number", "serial no.", "remarks", "service issues", "condition", "current condition", "location", "current location", "status", "received date", "sold amount",
   ...priceLabels.map((label) => label.toLowerCase()),
 ]);
 
-export function TokenOverview({ token, unit, events, children }: {
-  token: string; unit?: Unit; events: InventoryEvent[]; children?: ReactNode;
+export function TokenOverview({ token, unit, events, children, serviceIssues }: {
+  token: string; unit?: Unit; events: InventoryEvent[]; children?: ReactNode; serviceIssues?:{issues:string[];remarks:string};
 }) {
   const receipt = [...events].reverse().find((event) => event.type === "Stock IN" && event.countsForAnalysis !== false);
   const effectiveReceiptDate = receipt && (events.find((event) => receipt.href && event.href === receipt.href &&
@@ -48,7 +50,8 @@ export function TokenOverview({ token, unit, events, children }: {
     ...(unit?.status === "Sold" || (!unit && sale) ? [["Sold Amount", amount(sale?.amount)] as const] : []),
     ...Object.entries(unit?.fields ?? {}).filter(([label]) => !excludedSpecifications.has(label.trim().toLowerCase())),
   ];
-  if (unit?.remarks && !specifications.some(([label]) => label.toLowerCase() === "remarks")) specifications.push(["Remarks", unit.remarks]);
+  const remarks=serviceIssues?.remarks ?? unit?.remarks;
+  if(remarks)specifications.push(["Remarks",remarks]);
   return <section className="token-overview" aria-labelledby="token-overview-heading">
     <h2 id="token-overview-heading">Product Overview</h2>
     <HistoryFields highlighted fields={[
@@ -60,11 +63,17 @@ export function TokenOverview({ token, unit, events, children }: {
       {([
         ["Current Condition", unit?.condition, "condition"],
         ["Current Location", unit && locationLabel(unit.site), "pin"],
-      ] as const).map(([label, value, icon]) => <div key={label}>
+      ] as const).map(([label, value, icon]) => <div key={label}
+        data-condition={icon==="condition"&&value?.trim().toLowerCase()==="service"?"service":undefined}>
         <dt><span className="token-current-icon"><StoreIcon name={icon}/></span>{label}</dt>
         <dd>{recorded(value)}</dd>
       </div>)}
     </dl>
+    {Boolean(serviceIssues?.issues.length)&&<section className="token-service-issues" aria-labelledby="token-issues-heading">
+      <h3 id="token-issues-heading">Service issues</h3>
+      <ul>{serviceIssues?.issues.map(issue=><li key={issue}
+        data-qc-pending={issue.trim().toLowerCase()==="qc pending"?true:undefined}>{issue}</li>)}</ul>
+    </section>}
     <details className="token-specifications">
       <summary>View Full Specifications</summary>
       <HistoryFields fields={specifications}/>
@@ -115,7 +124,7 @@ function eventDescription(event: InventoryEvent) {
   return text.length > 180 ? text.slice(0, 177).trimEnd() + "…" : text;
 }
 
-export function InventoryTransactionSummary({event}:{event:InventoryEvent}) {
+export function InventoryTransactionSummary({event,expandable=false}:{event:InventoryEvent;expandable?:boolean}) {
   const fields = new Map(Object.entries(event.details ?? {}).map(([key,value])=>[key.toLowerCase(),recorded(value)]));
   const read = (...keys:string[]) => keys.map(key=>fields.get(key.toLowerCase())).find(Boolean);
   const componentUpgrade = (part:string) => read(part+" Upgrade") ||
@@ -125,33 +134,104 @@ export function InventoryTransactionSummary({event}:{event:InventoryEvent}) {
   const accounts = [...new Set(payments.map(payment=>recorded(payment.account)).filter(Boolean))];
   const sale = activityTitle(event.type)==="Sale";
   const location = activityLocation(event.type,event.from,event.to);
-  const summary:Field[] = [
+  const displayedLocation = location.split(" → ").map(locationLabel).join(" → ") || read("Location") || (sale ? read("Selling Location","Customer Location") : undefined);
+  const changed = (part:string) => {
+    const before = recorded(event.before?.[part]);
+    const after = recorded(event.after?.[part]);
+    return after && before.toLowerCase()!==after.toLowerCase() ? (before ? before+" → "+after : after) : undefined;
+  };
+  const componentFields = (part:string):Field => [
+    Object.hasOwn(event.before ?? {},part) ? part+" Change" : part,
+    Object.hasOwn(event.before ?? {},part) ? changed(part) : event.after?.[part],
+  ];
+  const combined=event.type===serviceAndQCLabel;
+  const qc = combined||/^QC (Completion|Failed)$/i.test(event.type);
+  const pending = /^(QC Pending|Pending QC)$/i.test(event.type) || read("QC Status")==="Pending";
+  const stockIn = /^Stock IN$/i.test(event.type);
+  const move = /^(?:Stock Transfer|Stock Move|Service Stock Move|Service Move|Transfer Received)$/i.test(event.type);
+  const summary:Field[] = sale ? [
     ["Customer Name",read("Customer Name","Customer")],
     ["Phone Number",read("Phone Number","Phone","Contact Number")],
     ["RAM Upgrade",componentUpgrade("RAM")],
     ["SSD Upgrade",componentUpgrade("SSD")],
     ["Amount",amount(event.amount) || read("Sale Amount","Sold Amount","Amount")],
     ["Payment Account",accounts.join(" / ") || read("Payment Account","Receiving Account")],
-    ["Reference",read("Customer Reference","Referral","Reference") || (!sale && !/^Record \d+$/i.test(event.reference) ? event.reference : "")],
+    ["Reference",read("Customer Reference","Referral","Reference")],
     ["Bargain",read("Bargaining Category","Bargain","Bargaining")],
-    ["Location",location.split(" → ").map(locationLabel).join(" → ") || read("Location","Selling Location","Customer Location")],
+    ["Location",displayedLocation],
+    ...(read("Original sale token")?([["Original sale token",read("Original sale token")]] as Field[]):[]),
+  ] : qc ? [
+    ...(combined?([["Service Done By",read("Service Done By")],["Service Issues",read("Identified Problems")]] as Field[]):[]),
+    ["QC Done By",read("QC Done By","QC Checked By","Inspector") || event.actor],
+    ["QC result",read("Result") || (event.type==="QC Failed"?"Fail":"Pass")],
+    ["Condition After QC",event.after?.condition || event.condition],
+    componentFields("RAM"),
+    componentFields("SSD"),
+    ["OS Installation",read("OS Installation")],
+    ["Location",displayedLocation],
+    ["Remarks",event.notes],
+  ] : pending ? [
+    ["QC Status","Pending"],
+    ["OS Installation",read("OS Installation")],
+    ["Recorded By",event.actor],
+    ["Location",displayedLocation],
+    ["Service Issues",read("Identified Problems","Problem","Issue")],
+    ["Remarks",event.notes],
+  ] : stockIn ? [
+    ["Received By",read("Received By","Receiving By") || event.actor],
+    ["Receiving Location",event.to ? locationLabel(event.to) : read("Location")],
+    ["Source",event.from ? locationLabel(event.from) : read("Supplier","Source")],
+    ["Quantity",event.qty?.toString()],
+    ["Processor",event.processor],
+    ["RAM",event.ram],
+    ["SSD",event.ssd],
+    ["Condition",event.condition],
+    ["Remarks",event.notes],
+  ] : move ? [
+    ["From",event.from ? locationLabel(event.from) : undefined],
+    ["To",event.to ? locationLabel(event.to) : undefined],
+    ["Destination",read("Destination")],
+    ["Purpose",read("Purpose")],
+    ["Quantity",event.qty?.toString()],
+    ["Sent through",read("Sent through")],
+    ["Carrier",read("Carrier","Carrier Name")],
+    ["Received By",read("Received by")],
+    ["Remarks",event.notes],
+  ] : [
+    ["Recorded By",event.actor],
+    ["Location",displayedLocation],
+    ["Quantity",event.qty?.toString()],
+    ["Condition",event.condition],
+    ["RAM Change",changed("RAM")],
+    ["SSD Change",changed("SSD")],
+    ["Remarks",event.notes],
   ];
-  return <dl className="token-history-fields transaction-summary-fields">
-    {summary.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{recorded(value) || "-"}</dd></div>)}
+  const visible = sale ? summary : summary.filter(([,value])=>recorded(value));
+  if (!visible.length) return null;
+  const content=<dl className="token-history-fields transaction-summary-fields">
+    {visible.map(([label,value])=><div key={label}><dt>{label}</dt><dd className={label==="Service Issues"?"transaction-service-issues":undefined}>{recorded(value) || "-"}</dd></div>)}
   </dl>;
+  return expandable?<details open={qc||stockIn||move||undefined}><summary>Transaction summary</summary>{content}</details>:content;
 }
 
+const timelineTransactionTypes = new Set([
+  "Stock IN", "Stock Transfer", "Stock Move", "Stock OUT / Sale", "Service Done", serviceAndQCLabel, "QC Completion", "Customer Return", "Service Move", "Service Stock Move",
+]);
+
 export function StockTransactionTimeline({ events, q }: { events: InventoryEvent[]; q: InventoryQuery }) {
+  const transactions = events.filter((event) => timelineTransactionTypes.has(event.type));
   const oldest = q.historyOrder === "oldest";
-  const order = oldest ? events.filter((event) => event.date).reverse().concat(events.filter((event) => !event.date)) : events;
+  const order = oldest
+    ? transactions.filter((event) => event.date).reverse().concat(transactions.filter((event) => !event.date))
+    : transactions;
   const self = inventoryUrl({ token: q.token, product: q.product });
   const route = q.product ? { view: "products", product: q.product, module: q.module } : { token: q.token, edit: q.edit };
   return <section id="inventory-history" className="token-history" aria-labelledby="token-history-heading">
     <div className="inventory-panel-title">
       <h2 id="token-history-heading">Transaction History</h2>
-      {(events.length > 1 || q.txLocation) && <div className="inventory-actions inventory-print-hide" aria-label="Timeline controls">
+      {(transactions.length > 1 || q.txLocation) && <div className="inventory-actions inventory-print-hide" aria-label="Timeline controls">
         {q.txLocation && <Link href={inventoryUrl({ ...route, historyOrder: q.historyOrder }) + "#inventory-history"}>Show all locations</Link>}
-        {events.length > 1 && <Link href={inventoryUrl({ ...route, txLocation: q.txLocation, historyOrder: oldest ? undefined : "oldest" }) + "#inventory-history"}>
+        {transactions.length > 1 && <Link href={inventoryUrl({ ...route, txLocation: q.txLocation, historyOrder: oldest ? undefined : "oldest" }) + "#inventory-history"}>
           {oldest ? "Show latest first" : "Show oldest first"}
         </Link>}
       </div>}
@@ -162,15 +242,18 @@ export function StockTransactionTimeline({ events, q }: { events: InventoryEvent
         <span className="token-timeline-icon"><StoreIcon name={eventIcon(event.type)}/></span>
         <article>
           <header className="token-event-heading">
-            <h3><TransactionType type={event.type} href={event.href!==self ? event.href : undefined}/></h3>
+            <h3><TransactionType type={event.type} href={event.kind==="laptop"&&event.type==="QC Completion"&&!event.href?.startsWith("/admin/service?qc=1")
+              ? "/admin/service?"+new URLSearchParams({qc:"1",q:event.item})
+              : event.href!==self ? event.href : undefined}/></h3>
             {event.date && <time dateTime={event.date}>{displayDate(event.date)}</time>}
           </header>
           {recorded(event.actor) && <p className="token-event-employee">Employee: {recorded(event.actor)}</p>}
           {eventDescription(event) && <p className="token-event-description">{eventDescription(event)}</p>}
-          <details>
-            <summary>Transaction summary</summary>
-            <InventoryTransactionSummary event={event}/>
-          </details>
+          <InventoryTransactionSummary event={event} expandable/>
+          {event.type==="Customer Return"&&<div className="inventory-actions inventory-print-hide">
+            <CustomerReturnShare token={event.item} date={event.date} model={event.itemName} location={event.to} condition={event.condition} reason={event.notes}
+              customer={event.details?.Customer} phone={event.details?.Phone} saleDate={event.details?.["Original sale date"]} originalToken={event.details?.["Original sale token"]}/>
+          </div>}
         </article>
       </li>)}
     </ol> : <p>{q.txLocation ? `No transactions recorded at ${locationLabel(q.txLocation)}.` : `No transactions have been recorded for this ${q.product ? "product" : "token"}.`}</p>}

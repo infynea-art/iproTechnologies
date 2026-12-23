@@ -2,7 +2,7 @@ const workspaceDay = new Intl.DateTimeFormat("en-GB", {
   day:"2-digit", month:"2-digit", year:"numeric", timeZone:"Asia/Kolkata",
 });
 const workspaceTime = new Intl.DateTimeFormat("en-IN", {
-  hour:"numeric", minute:"2-digit", timeZone:"Asia/Kolkata",
+  hour:"numeric", minute:"2-digit", hour12:true, timeZone:"Asia/Kolkata",
 });
 
 export function displayDate(value: string | null | undefined): string {
@@ -16,6 +16,10 @@ export function displayDate(value: string | null | undefined): string {
 
 export function displayTimestamp(value: Date | number): string {
   return `${workspaceDay.format(value).replaceAll("/","-")} · ${workspaceTime.format(value)}`;
+}
+
+export function displayWorkspaceTime(value: Date | number): string {
+  return workspaceTime.format(value).toUpperCase();
 }
 
 export function displayWorkspaceDay(value: Date | number): string {

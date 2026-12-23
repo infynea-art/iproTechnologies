@@ -24,5 +24,6 @@ export async function saveDashboard(form:FormData) {
       ON CONFLICT(owner) DO UPDATE SET settings=excluded.settings`).run(user.id,JSON.stringify({location,period,order,hidden}));
   }
   revalidatePath("/admin");
+  revalidatePath("/admin/transactions");
   redirect("/admin");
 }

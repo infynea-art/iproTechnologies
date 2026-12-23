@@ -1,3 +1,4 @@
+import { monitorSpecifications } from "./monitor-specifications.mjs";
 import { operationDate } from "./date-format";
 import { displayDate, parseDisplayDate } from "./date-format";
 import { activityLocation, recordRemarks } from "./record-display";
@@ -81,13 +82,19 @@ export function recordedSales() {
         const quantity = quantityText && Number.isFinite(Number(quantityText)) ? Number(quantityText) : laptop && stockId ? 1 : null;
         const amount = recordedAmount(item["Negotiated Unit Price (INR)"]);
         const rate = amount ?? (total !== null && quantity && (itemRows.length || stockIds.length) <= 1 ? total/quantity : null);
-        const model = data.Model || item["Model / Product"] || data["Model / Product"] || "";
+        let model = data.Model || item["Model / Product"] || data["Model / Product"] || "";
+        const category=item.Category||data.Category||"";
+        const monitor=category==="Monitor"?monitorSpecifications({...data,...item,Model:model},model,stockId):undefined;
+        if(monitor)model=monitor.Model;
+        const brand=monitor?.Brand??data.Brand??"";
         const description = [
           ["Model",model],["Processor",item.Processor || data.Processor],["RAM",item.RAM || data.RAM],
           ["SSD",item.SSD || data.SSD],["Token",laptop ? stockId : ""],["Serial number",data["Serial Number"] || data["Serial number"]],
         ].filter(([,value]) => value).map(([label,value]) => `${label} ${value}`);
-        return {line:index+1, stockId, laptop, brand:data.Brand || "", model,
-          name:[data.Brand,model].filter(Boolean).join(" ") || data["Product Name"] || item.Category || data.Category || stockId,
+        return {line:index+1, stockId, laptop, brand, model,
+          category,
+          fields:monitor??{...data,...item,Processor:item.Processor||data.Processor,RAM:item.RAM||data.RAM,SSD:item.SSD||data.SSD},
+          name:[brand,model].filter(Boolean).join(" ") || data["Product Name"] || item.Category || data.Category || stockId,
           quantity, rate, amount:amount !== null && quantity !== null ? amount*quantity : (itemRows.length || stockIds.length) <= 1 ? total : null,
           description};
       }).filter(line => line.name || line.description.length);

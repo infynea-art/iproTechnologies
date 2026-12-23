@@ -1,9 +1,12 @@
+import { AmountInput } from "@/app/components/amount-input";
+import { ownsWorkspace } from "@/lib/payment-ledger-access";
+import { EmployeeModule } from "@/app/admin/employee-module";
 import { transactionLocationsFor } from "@/lib/workspace-policy.mjs";
 import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import Form from "next/form";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { WorkspaceTable } from "@/app/admin/workspace-table";
 import { DateInput } from "@/app/components/date-input";
 import { StoreIcon } from "@/app/store-icon";
@@ -30,7 +33,7 @@ export default function FinancePage(props:PageProps<"/admin/finance">) {
 async function FinanceContent({searchParams}:PageProps<"/admin/finance">) {
   const owner=await readAdminSession();
   if(!owner)redirect("/admin/login");
-  if(owner.role!=="Owner / Super Admin")notFound();
+  if(!ownsWorkspace(owner))return <EmployeeModule actor={owner} module="Finance" path="/admin/finance" query={await searchParams}/>;
 
   const query=await searchParams;
   const today=dateToday();
@@ -69,7 +72,7 @@ async function FinanceContent({searchParams}:PageProps<"/admin/finance">) {
 
   return <main className="admin-inventory finance-workspace">
     <header className="finance-heading">
-      <div><h1>Finance Overview</h1><p>Manage business payments and expenses.</p></div><StoreIcon name="wallet"/>
+      <div><h1>Finance Overview</h1><p>Manage business payments and expenses.</p><Link href="/admin/b2b/export?report=Customer+Outstanding">Export B2B Outstanding</Link></div><StoreIcon name="wallet"/>
     </header>
     {query.result==="saved"&&<p role="status">Finance entry recorded.</p>}
     {query.result==="invalid"&&<p role="alert">Check the date, amount and accounts. Cash closing can be recorded once per account per day.</p>}
@@ -111,7 +114,7 @@ async function FinanceContent({searchParams}:PageProps<"/admin/finance">) {
           <option value="" disabled>Select account</option>
           {accounts.map((account)=><option key={account.id} value={account.id}>{account.name} · {locationLabel(account.location)}</option>)}
         </select></label>}
-        <label className="admin-field">{action[0]==="closing"?"Counted cash":"Amount"}<input name="amount" type="number" min={action[0]==="closing"?"0":"0.01"} max="99999999.99" step=".01" required/></label>
+        <label className="admin-field">{action[0]==="closing"?"Counted cash":"Amount"}<AmountInput name="amount" min={action[0]==="closing"?"0":"0.01"} max="99999999.99" required/></label>
         <label className="admin-field">Notes<input name="notes" required maxLength={500}/></label>
         <button className="admin-primary">Record {action[0]==="closing"?"Cash Closing":action[0]==="transfer"?"Transfer":"Expense"}</button>
       </form>

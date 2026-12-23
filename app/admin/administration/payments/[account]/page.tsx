@@ -1,3 +1,4 @@
+import { AmountInput } from "@/app/components/amount-input";
 import { canAccessLedger,ledgerDestinationAllowed,ledgerLocations,ownsWorkspace } from "@/lib/payment-ledger-access";
 import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
@@ -140,7 +141,7 @@ async function AccountContent({params,searchParams}:PageProps<"/admin/administra
         <AccountDialog label="Reconcile Account" icon="condition" tone="teal"><LedgerActionForm action={reconcile} request={randomUUID()}>
           <p>Current recorded balance <strong>{accountMoney(live)}</strong></p>
           <DateInput className="admin-field" name="date" label="Reconciliation Date" defaultValue={today} required/>
-          <label className="admin-field">Actual Verified Balance<input name="actual" type="number" step=".01" required/></label>
+          <label className="admin-field">Actual Verified Balance<AmountInput name="actual" required/></label>
           <label className="admin-field">Verified By<input value={owner.name} readOnly/></label>
           <label className="admin-field">Remarks<textarea name="notes" maxLength={500}/></label>
           <button className="admin-primary">Save Reconciliation</button>

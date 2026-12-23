@@ -31,7 +31,7 @@ export function laptopPurchase(listing: Listing) {
   }
 
   return {
-    id: product.id, name: `${product.brand} ${product.model}`, basePrice: Number(product.price.replace(/[^0-9.]/g, "")),
+    id: product.id, name: `${product.brand} ${product.model}`, basePrice: Number(product.price.split("/")[0].replace(/[^0-9.]/g, "")),
     installedRam, installedSsd, ramLocked,
     ramOnboard: /onboard|on-board|soldered/i.test(`${installedRam ?? ""} ${ramAvailability ?? ""}`),
     ramOptions: availableUpgrades("ram"), ssdOptions: availableUpgrades("ssd"),

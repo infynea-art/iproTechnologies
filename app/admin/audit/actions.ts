@@ -20,7 +20,7 @@ export async function saveAuditRow(id:number,token:string,_: {error?:string;save
   const error=savePhysicalCheck(actor,id,token,form);
   if(error)return {error};
   revalidatePath(auditPath);
-  if(form.get("correction")==="yes")for(const path of ["/admin","/admin/inventory","/admin/service","/admin/transfers","/admin/reports","/admin/sales/new","/"]) {
+  if(form.get("correction")==="yes")for(const path of ["/admin","/admin/transactions","/admin/inventory","/admin/service","/admin/transfers","/admin/reports","/admin/sales/new","/"]) {
     revalidatePath(path);
   }
   return {saved:true};

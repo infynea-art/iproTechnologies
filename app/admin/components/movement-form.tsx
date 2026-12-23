@@ -1,5 +1,7 @@
 "use client";
 
+import { useUnsavedEntry } from "@/app/admin/unsaved-entry";
+
 import Link from "next/link";
 import { startTransition,useActionState,useState } from "react";
 import { displayDate } from "@/lib/date-format";
@@ -19,12 +21,13 @@ const movementTiles=[
   ["add","Add","condition"],["remove","Remove","condition"],["replace","Replace","history"],["swap","Swap","transfer"],
 ] as const;
 
-export function ComponentMovementForm({request,today,actor,products,laptops,jobs,customerJobs,locations,actions,initial,defaultLocation}: {
-  request:string;today:string;actor:string;products:Product[];laptops:Laptop[];jobs:Job[];customerJobs:CustomerJob[];
+export function ComponentMovementForm({canConfirm,request,today,actor,products,laptops,jobs,customerJobs,locations,actions,initial,defaultLocation}: {
+  canConfirm:boolean;request:string;today:string;actor:string;products:Product[];laptops:Laptop[];jobs:Job[];customerJobs:CustomerJob[];
   locations:string[];actions:[string,string][];initial?:Initial;defaultLocation:string;
 }) {
   const [movementRequest]=useState(request);
   const [result,submit,pending]=useActionState(saveComponentMovement,{});
+  const markUnsaved=useUnsavedEntry(result.saved?result:undefined);
   const [movement,setMovement]=useState(initial?.action ?? "add");
   const [ownership,setOwnership]=useState(initial?.ownership ?? "company");
   const [customerJob,setCustomerJob]=useState(initial?.ownership==="customer"?initial.job ?? "":"");
@@ -51,13 +54,14 @@ export function ComponentMovementForm({request,today,actor,products,laptops,jobs
   const productLabel=(item:Product)=>[item.id,item.name,...Object.values(item.specifications)].filter(Boolean).join(" · ");
   const preview=dirty?undefined:result.preview;
   const changeMovement=(value:string)=>{
+    if(value!==movement)markUnsaved();
     setMovement(value);
     setCategory("");
     setPart("");
     setDirty(true);
   };
   const configuration=customer?[linkedJob]:[selected,donorUnit];
-  return <form className="component-form" onChange={()=>setDirty(true)} onSubmit={(event)=>{
+  return <form className="component-form" onChange={()=>{setDirty(true);markUnsaved();}} onSubmit={(event)=>{
     event.preventDefault();
     const button=(event.nativeEvent as SubmitEvent).submitter;
     const data=new FormData(event.currentTarget,button);
@@ -171,7 +175,7 @@ export function ComponentMovementForm({request,today,actor,products,laptops,jobs
       {result.saved!=="posted" && <div className="component-form-actions">
         <button type="submit" name="intent" value="preview" disabled={pending}>{preview?"Refresh Preview":"Preview Movement"}</button>
         <button type="submit" name="intent" value="draft" formNoValidate disabled={pending}>Save as Draft</button>
-        <button type="submit" name="intent" value="confirm" className="admin-primary" disabled={!preview||pending}>Confirm Movement</button>
+        {canConfirm&&<button type="submit" name="intent" value="confirm" className="admin-primary" disabled={!preview||pending}>Confirm Movement</button>}
       </div>}
     </section>
   </form>;

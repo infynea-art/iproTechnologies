@@ -41,9 +41,10 @@ export async function saveListing(id:string,_:ListingResult,form:FormData):Promi
   const category=text(form,"category") as CategoryId;
   const brand=text(form,"brand"),model=text(form,"model");
   const price=text(form,"price"),summary=text(form,"summary"),title=text(form,"title");
+  const stockSource=text(form,"stockSource");
   const condition=conditions.find((value)=>value===form.get("condition"));
-  if(!Object.hasOwn(categoryLabels,category)||!brand||!model||brand.length>90||model.length>140||title.length>140||summary.length>600||
-    !/^\d{1,8}(\.\d{1,2})?$/.test(price))return {error:"Enter a category, brand, model, and valid offer price in rupees."};
+  if(!Object.hasOwn(categoryLabels,category)||(!brand&&!stockSource)||!model||brand.length>90||model.length>140||title.length>140||summary.length>600||
+    ((price||!stockSource)&&!/^\d{1,8}(\.\d{1,2})?$/.test(price)))return {error:"Enter a category, brand, model, and valid offer price in rupees."};
   if(existing&&existing.product.category!==category)return {error:"The category of an existing listing cannot be changed."};
   const labels=form.getAll("specLabel");
   const values=form.getAll("specValue");
@@ -74,7 +75,6 @@ export async function saveListing(id:string,_:ListingResult,form:FormData):Promi
   }
   const published=form.get("published")==="yes";
   if(published!==Boolean(existing?.published)&&!hasWorkspacePermission(actor,"Storefront","Confirm"))return {error:"Publishing access is required to change visibility."};
-  const stockSource=text(form,"stockSource");
   if(stockSource&&stockSource!==existing?.product.options?.stockSource&&storefrontStockSources().get(stockSource)?.category!==category) {
     return {error:"Choose a linked stock item in the same category."};
   }
@@ -134,7 +134,7 @@ export async function saveListing(id:string,_:ListingResult,form:FormData):Promi
   }
   const videoId=videoData?randomUUID():undefined;
   const product:Product={
-    id:newId,category,brand,model,summary,specs:highlights,price:inr.format(Number(price)),condition,qty:previous?.qty??0,details,
+    id:newId,category,brand,model,summary,specs:highlights,price:price?inr.format(Number(price)):"Ask for price",condition,qty:previous?.qty??0,details,
     options:{
       ...previous?.options,stockSource:stockSource||undefined,upgrades:category==="laptops"?upgrades:previous?.options?.upgrades,
       website:{title:title||undefined,description:summary||undefined,promotion:promotion||undefined,featured:form.get("featured")==="yes",priority:priority?Number(priority):undefined},
@@ -173,6 +173,7 @@ export async function saveListing(id:string,_:ListingResult,form:FormData):Promi
   });
   if(!saved)return {error:"This listing changed while you were saving. Reopen it and try again."};
   revalidatePath("/admin");
+  revalidatePath("/admin/transactions");
   revalidatePath("/");
   revalidatePath("/laptops/[id]","page");
   revalidatePath("/laptops/[id]/details","page");
@@ -202,5 +203,6 @@ export async function deleteListingDraft(id:string,version:number,form:FormData)
   });
   if(!removed)redirect(listingUrl(id)+"&problem=linked");
   revalidatePath("/admin");
+  revalidatePath("/admin/transactions");
   redirect("/admin?section=storefront&deleted=1");
 }

@@ -15,6 +15,7 @@ type DateInputProps = {
   onDateChange?: (value: string) => void;
   required?: boolean;
   min?: string;
+  passiveLabel?: boolean;
 };
 
 const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -36,7 +37,7 @@ function validationMessage(display: string, min?: string) {
   return "";
 }
 
-export function DateInput({label,className,name,value,defaultValue,onDateChange,required,min}:DateInputProps) {
+export function DateInput({label,className,name,value,defaultValue,onDateChange,required,min,passiveLabel=false}:DateInputProps) {
   const id = useId();
   const source = value ?? defaultValue;
   const [draft, setDraft] = useState(() => ({ text: dateText(source), source }));
@@ -80,9 +81,9 @@ export function DateInput({label,className,name,value,defaultValue,onDateChange,
   const nextMonth = month && shiftMonth(month, 1);
 
   return <div className={className ? `date-input-field ${className}` : "date-input-field"}>
-    <label htmlFor={id}>{label}</label>
+    {passiveLabel?<span>{label}</span>:<label htmlFor={id}>{label}</label>}
     <div className="date-input-control">
-      <input id={id} ref={input} type="text" required={required} autoComplete="off" placeholder="DD/MM/YYYY"
+      <input id={id} aria-label={passiveLabel?label:undefined} ref={input} type="text" required={required} autoComplete="off" placeholder="DD/MM/YYYY"
         maxLength={10} value={draft.text} onChange={(event) => changeDate(event.target.value)} />
       <button ref={trigger} type="button" className="date-input-trigger" aria-label={`Choose ${label} from calendar`}
         aria-haspopup="dialog" aria-expanded={Boolean(month)} onClick={() => {

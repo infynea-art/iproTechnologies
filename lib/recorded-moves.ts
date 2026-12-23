@@ -1,3 +1,4 @@
+import { cleanLaptopRemarks } from "./laptop-remarks.mjs";
 import { operationDate } from "./date-format";
 import { recordRemarks } from "./record-display";
 import { staffDb } from "./staff-db.mjs";
@@ -47,6 +48,7 @@ export function recordedMoves() {
       return (ids.length ? ids : [""]).map((reference,position) => {
         const laptop = category.toLowerCase() === "laptop" || Boolean(data["Token NO."] || data["Token No."] || fields["Laptop Token"]);
         return {line:`${index}:${position}`,reference,category,kind:laptop ? "laptop" : "quantity",
+          fields:lines.length===1 ? {...data,...fields} : fields,
           name:fields["Model / Product"] || [fields.Brand || data.Brand,fields.Model || data.Model].filter(Boolean).join(" "),
           quantity:ids.length > 1 ? laptop ? 1 : null : quantity(fields["Quantity Sent"] || data.Quantity) ?? (laptop && reference ? 1 : null),
           faulty:/^faulty$/i.test(fields["Stock Type"] || "")};
@@ -54,11 +56,15 @@ export function recordedMoves() {
     }).filter(item => item.reference || item.name || item.category);
     const source = data["From Location"] || detail.From || detail["From / Current Location"] || "";
     const destination = data["To Location"] || detail.To || detail["To (cross-location only)"] || "";
+    const purpose=data["IN / OUT"] || data.Action || (first.sheet === "Service Move" ? destination && destination !== source ? "Service Stock Move" : "Service Move" : "Stock Move");
+    const laptopMove=items.some(item=>item.kind==="laptop")||/^service/i.test(purpose);
+    const remarks=recordRemarks(data.Remarks || detail["Remarks / Discrepancy"] || detail.Remarks);
+    const issues=recordRemarks(detail["Reported Issue(s)"]);
     return [{key:`record-${encodeURIComponent(first.batch)}-${first.row}-${first.sheet === "Service Move" ? "service" : first.sheet === "Move" ? "move" : first.sheet === "INOUT" ? "laptops" : "products"}`,
       reference:detail["Move Ref"] || detail["Service Move Ref"] || data.Reference || `MOVE-${first.row}`,date:operationDate(data.Date || detail["Dispatch Date"] || detail["Move Date"]),
       source:transferLocation(source) || source,destination:transferLocation(destination) || destination,
-      purpose:data["IN / OUT"] || data.Action || (first.sheet === "Service Move" ? destination && destination !== source ? "Service Stock Move" : "Service Move" : "Stock Move"),
-      items,notes:recordRemarks(data.Remarks || detail["Remarks / Discrepancy"] || detail.Remarks),issues:recordRemarks(detail["Reported Issue(s)"]),
+      purpose,items,notes:laptopMove?cleanLaptopRemarks(remarks,true):remarks,
+      issues:laptopMove?cleanLaptopRemarks(issues,!/^service/i.test(purpose)):issues,
       sentThrough:detail["Sent Through"],carrier:detail["Carrier Name"],receivedDate:detail["Received Date"] || "",
       receivedBy:detail["Received By"],edit:transaction && {batch:transaction.batch,sheet:transaction.sheet,row:transaction.row}}];
   });

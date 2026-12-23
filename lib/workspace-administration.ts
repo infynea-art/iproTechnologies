@@ -3,7 +3,7 @@ import { chmodSync,mkdirSync,statSync } from "node:fs";
 import { dirname,resolve } from "node:path";
 import { hashPassword,openReadOnlyDb,staffDb,transact } from "./staff-db.mjs";
 import { workspaceLocations } from "./admin-workspace.mjs";
-import { administrativeAudit,adminSettings,approvalKinds,employeeLocations,hasWorkspacePermission,initializePolicy,
+import { administrativeAudit,adminSettings,approvalKinds,employeeLocations,employeePolicy,hasWorkspacePermission,initializePolicy,
   locationCapabilities,locationSettings,masterGroups,masterRows,permissionActions,permissionKey,permissionModules,
   policyTable,rolePolicy,sensitivePermissions } from "./workspace-policy.mjs";
 
@@ -34,8 +34,8 @@ function protectedRole(id:string) {
   return ["owner","administrator"].includes(id)||Boolean(rolePolicy(id)?.some((permission:string)=>permission.startsWith("Administration:")));
 }
 
-export function canManageEmployee(actor:Administrator,role:string) {
-  return role!=="owner"&&(actor.role===ownerRole||hasWorkspacePermission(actor,"Administration","Edit")&&!protectedRole(role));
+export function canManageEmployee(actor:Administrator,role:string,id?:number) {
+  return role!=="owner"&&(actor.role===ownerRole||hasWorkspacePermission(actor,"Administration","Edit")&&!protectedRole(role)&&!employeePolicy(id));
 }
 
 export async function saveEmployee(actor:Administrator,form:FormData) {
@@ -49,8 +49,9 @@ export async function saveEmployee(actor:Administrator,form:FormData) {
   const hashed=reset||!id?await hashPassword(password):"";
   return transact(()=>{
     const db=initializePolicy();
+    if(!hasWorkspacePermission(actor,"Administration",id?"Edit":"Create"))return false;
     const previous=id?employees().find((row)=>row.id===id):undefined;
-    if(id&&(!previous||!canManageEmployee(actor,previous.role_id)))return false;
+    if(id&&(!previous||!canManageEmployee(actor,previous.role_id,previous.id)))return false;
     if(reset) {
       if(!previous)return false;
       db.prepare("UPDATE workspace_users SET password=? WHERE id=?").run(hashed,id);
@@ -81,7 +82,7 @@ export function changeEmployeeStatus(actor:Administrator,id:number,operation:str
     !["activate","deactivate","sessions"].includes(operation)||id===actor.id)return false;
   return transact(()=>{
     const employee=employees().find((row)=>row.id===id);
-    if(!employee||!canManageEmployee(actor,employee.role_id))return false;
+    if(!employee||!canManageEmployee(actor,employee.role_id,employee.id))return false;
     const db=initializePolicy();
     if(operation!=="sessions")db.prepare("UPDATE workspace_users SET enabled=? WHERE id=?").run(operation==="activate"?1:0,id);
     if(operation!=="activate")db.prepare("DELETE FROM workspace_sessions WHERE user_id=?").run(id);
@@ -96,22 +97,21 @@ export const permissionCatalog=[
   ...sensitivePermissions.map((permission)=>permissionKey("Sensitive",permission)),
 ];
 
-export function saveRole(actor:Administrator,form:FormData) {
-  const id=text(form,"id"),name=text(form,"name");
+export function saveEmployeeAccess(actor:Administrator,form:FormData) {
+  const id=Number(form.get("id"));
+  const mode=text(form,"accessMode");
   const permissions=[...new Set(form.getAll("permission").map(String))];
-  if(actor.role!==ownerRole||id==="owner"||!name||name.length>80||permissions.some((value)=>!permissionCatalog.includes(value)))return false;
+  if(actor.role!==ownerRole||!Number.isSafeInteger(id)||id<1||!["employee","defaults"].includes(mode)||
+    permissions.some(key=>!permissionCatalog.includes(key)))return false;
   return transact(()=>{
     const db=initializePolicy();
-    const existing=roles();
-    const previous=id?existing.find((role)=>role.id===id):undefined;
-    if(id&&!previous||existing.some((role)=>role.name.toLowerCase()===name.toLowerCase()&&role.id!==id))return false;
-    const key=id||randomUUID();
-    const before=rolePolicy(key);
-    if(previous&&["administrator","inventory","warehouse","service","blr","chennai","accounts","purchase","storefront","store-manager","sales"].includes(key)&&name!==previous.name)return false;
-    if(!id)db.prepare("INSERT INTO workspace_roles VALUES (?,?)").run(key,name);
-    else db.prepare("UPDATE workspace_roles SET name=? WHERE id=?").run(name,key);
-    db.prepare("INSERT INTO workspace_role_policies VALUES (?,?) ON CONFLICT(role_id) DO UPDATE SET permissions=excluded.permissions").run(key,JSON.stringify(permissions));
-    administrativeAudit(actor.id,"Permissions","Save role",key,{name:previous?.name,permissions:before},{name,permissions});
+    const target=db.prepare("SELECT role_id FROM workspace_users WHERE id=?").get(id);
+    if(!target||target.role_id==="owner")return false;
+    const previous=employeePolicy(id);
+    if(mode==="defaults")db.prepare("DELETE FROM workspace_employee_policies WHERE user_id=?").run(id);
+    else db.prepare(`INSERT INTO workspace_employee_policies VALUES (?,?) ON CONFLICT(user_id)
+      DO UPDATE SET permissions=excluded.permissions`).run(id,JSON.stringify(permissions));
+    administrativeAudit(actor.id,"Permissions","Save employee access",String(id),previous,mode==="employee"?permissions:null);
     return true;
   });
 }

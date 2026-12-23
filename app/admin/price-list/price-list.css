@@ -91,3 +91,30 @@
   .price-list-section tr, .price-list-accessories, .price-list-art { break-inside: avoid; }
   .price-list-section td.price-list-emphasis a { text-decoration: none; }
 }
+
+.toy-price-sheet {
+  background: #0b3277;
+  color: #122136;
+  font-size: .95rem;
+}
+.toy-price-sheet .price-list-sections { background: linear-gradient(150deg,#093777,#006bb6 55%,#071d51); }
+.toy-price-sheet .price-list-empty { color: #fff; }
+.toy-price-section {
+  --table-head: #79112d;
+  --section-border: #6ed9ff;
+  --stripe: #dceaf8;
+  --toy-banner: #ac182a;
+  box-shadow: 0 0 .5rem #32d8ff75;
+}
+.toy-price-section[data-tone="1"] { --toy-banner: #007866; --table-head: #075253; }
+.toy-price-section[data-tone="2"] { --toy-banner: #145ba7; --table-head: #0a3672; }
+.toy-price-section thead th.price-list-banner {
+  background: var(--toy-banner);
+  font-size: 1.45em;
+  font-style: italic;
+  letter-spacing: .02em;
+}
+.toy-price-section :is(th,td):nth-child(2) { text-align: left; padding-inline: .7em; }
+.toy-price-section thead th:last-child:not(.price-list-banner) { color: #ffdf47; }
+.toy-price-section tbody td { font-weight: 650; }
+.toy-price-section td.price-list-offer { background: #ffdf47; color: #201b06; white-space: nowrap; }

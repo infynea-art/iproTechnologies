@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Form from "next/form";
+import { storefrontListing } from "@/lib/storefront-catalogue";
 import { storefrontStockSources } from "@/lib/storefront-stock";
 import { componentType } from "@/lib/stock-family";
 import { availableQuantity,getListing,inventoryDb,listInventory,storefrontSpecNames } from "@/lib/inventory";
@@ -18,6 +19,7 @@ export function StorefrontSettings({user,query}:{user:User;query:Query}) {
   const permission=(action:string)=>hasWorkspacePermission(user,"Storefront",action);
   const search=param("q").trim().slice(0,150);
   const category=param("category"),visibility=param("visibility");
+  const configuration=(key:"listing"|"stock",id:string)=>"/admin/storefront/configuration?"+new URLSearchParams({[key]:id});
   const modelId=param("listing");
   const selected=modelId?getListing(modelId):undefined;
   const creating=!modelId&&param("new")==="1"&&permission("Create");
@@ -34,7 +36,8 @@ export function StorefrontSettings({user,query}:{user:User;query:Query}) {
   const stockPageUrl=(page:number)=>"/admin?"+new URLSearchParams({section:"storefront",view:"stock",q:search,category,page:String(page)});
 
   const listing=selected?.product;
-  const matching=!modelId&&!creating?allListings.filter(({product,published})=>
+  const publicListing=selected?.published?storefrontListing(modelId):undefined;
+  const matching=!modelId&&!creating?allListings.filter(({product,published})=>!product.id.startsWith("price-catalogue-")&&
     (!category||product.category===category)&&(!visibility||published===(visibility==="published"))&&
     matches([
       product.id,product.brand,product.model,listingName(product),...product.details.filter(({label})=>/processor|ram|ssd/i.test(label)).map(({value})=>value),
@@ -66,7 +69,7 @@ export function StorefrontSettings({user,query}:{user:User;query:Query}) {
           {selected&&<span className="sf-status" data-published={selected.published}>{selected.published?"Published":"Hidden"}</span>}
         </div>
         {param("problem")&&<p className="sf-error" role="alert">{param("problem")==="linked"?"This listing has linked records. You can keep it hidden.":"The listing changed. Review it before continuing."}</p>}
-        {edit?<ListingEditor specificationNames={storefrontSpecNames()} preset={preset} stockSources={stockSources} components={components} key={(modelId||"new")+":"+selected?.version} product={listing} version={selected?.version??0}
+        {edit?<ListingEditor openPhotos={param("photos")==="1"} specificationNames={storefrontSpecNames()} preset={preset} stockSources={stockSources} components={components} key={(modelId||"new")+":"+selected?.version} product={listing} version={selected?.version??0}
           published={selected?.published??false} canPublish={permission("Confirm")} canDelete={permission("Delete Draft")&&Boolean(selected)&&!Object.values(selected!.balances).some(Boolean)} saved={saved}/>:
           <section className="sf-panel"><p>Your role can view storefront listings.</p>
             {listing&&<dl className="sf-facts">{listing.details.map(({label,value,displayLabel},index)=><div key={index}><dt>{displayLabel||label}</dt><dd>{value}</dd></div>)}</dl>}
@@ -75,9 +78,12 @@ export function StorefrontSettings({user,query}:{user:User;query:Query}) {
       <aside className="sf-side">
         <section className="sf-panel">
           <h2>{listing?"Saved listing":"Before publishing"}</h2>
+          {listing&&<Link href={configuration("listing",listing.id)}>Configuration</Link>}
           {listing&&<ListingPreview product={listing}/>}
           {selected&&<p className="sf-hint">{availableQuantity(selected)} available · Visibility {selected.published?"published":"hidden"}</p>}
-          {selected?.published&&<Link href={listing?.category==="laptops"?"/laptops/"+encodeURIComponent(modelId)+"/details":"/#"+encodeURIComponent(modelId)} target="_blank">View on storefront ↗</Link>}
+          {publicListing&&<Link href={publicListing.product.category==="laptops"
+            ?"/laptops/"+encodeURIComponent(publicListing.product.id)+"/details"
+            :"/?store="+publicListing.city.toLowerCase()+"#"+encodeURIComponent(publicListing.product.id)} target="_blank">View on storefront ↗</Link>}
           <p className="sf-hint">{listing?"Link the exact inventory configuration in Listing details to show live availability.":"Link inventory stock while creating the listing. Save as Hidden until the listing is ready."}</p>
         </section>
         {history.length>0&&<section className="sf-panel"><h2>Recent changes</h2><ul className="sf-history">
@@ -101,7 +107,7 @@ export function StorefrontSettings({user,query}:{user:User;query:Query}) {
           <tbody>{stockMatches.slice((stockPage-1)*40,stockPage*40).map((row)=><tr key={row.id}>
             <th scope="row">{row.label}</th><td>{categoryLabels[row.category]}</td>
             <td>{Object.entries(row.balances).reduce((sum,[site,value])=>site==="In Transit"?sum:sum+Math.max(0,value),0)}</td>
-            <td><Link href={listingPath+"&new=1&stock="+encodeURIComponent(row.id)}>Create listing</Link></td>
+            <td><Link href={configuration("stock",row.id)}>Configuration</Link> · <Link href={listingPath+"&new=1&stock="+encodeURIComponent(row.id)}>Create listing</Link></td>
           </tr>)}{stockMatches.length===0&&<tr><td colSpan={4}>No matching unlinked configurations.</td></tr>}</tbody>
         </table></div>
         {stockMatches.length>40&&<nav className="sf-page-links" aria-label="Inventory model pages">
@@ -119,7 +125,7 @@ export function StorefrontSettings({user,query}:{user:User;query:Query}) {
                 <small>{product.details.filter(({label})=>/^(processor|ram|ssd)$/i.test(label)).map(({value})=>value).join(" · ")||product.summary}</small></th>
               <td>{categoryLabels[product.category]}</td><td>{product.price}</td><td>{availableQuantity(row)}</td>
               <td><span className="sf-status" data-published={published}>{published?"Published":"Hidden"}</span></td>
-              <td><Link className="sf-row-action" href={listingUrl(product.id)}>{permission("Edit")?"Edit listing":"View listing"}</Link></td>
+              <td><Link className="sf-row-action" href={listingUrl(product.id)}>{permission("Edit")?"Edit listing":"View listing"}</Link> · <Link href={configuration("listing",product.id)}>Configuration</Link></td>
             </tr>;
           })}{matching.length===0&&<tr><td colSpan={6}>No storefront listings match your filters.</td></tr>}</tbody>
         </table>

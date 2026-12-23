@@ -1,4 +1,16 @@
-import { operationMessage, WhatsAppShare } from "@/app/admin/components/whatsapp-share";
+import { ProductDetailsEditor } from "./product-details-editor";
+import { productPriceKey } from "@/lib/model-prices.mjs";
+import { saleLocationsFor } from "@/lib/workspace-sales.mjs";
+import { transferLocations } from "@/lib/stock-transfers.mjs";
+import { employeeSubmenus } from "@/lib/employee-navigation";
+import { transferSubmenu } from "../workspace-menu";
+import { stockItemsWhatsAppMessage } from "@/lib/transfer-whatsapp";
+import { recordedSaleShareItems,saleShareItems } from "@/lib/sale-whatsapp";
+import { saleLines,salePayments } from "@/lib/workspace-sales.mjs";
+import { canStartWorkspaceOperation,canConfirmWorkspaceOperation,canViewFullWorkspace,hasWorkspacePermission,canUseLocation } from "@/lib/workspace-policy.mjs";
+import { canMoveFaultyQuantity,editableQuantityCategories,isServiceMoveLaptop } from "@/lib/transfer-eligibility.mjs";
+import { EmployeeModule } from "@/app/admin/employee-module";
+import { WhatsAppShare } from "@/app/admin/components/whatsapp-share";
 import { workspaceCheckRecord, workspaceRecordLink } from "@/lib/data-checks";
 import { recordedSales } from "@/lib/recorded-sales";
 import { salesHistoryRows } from "@/lib/sales-history";
@@ -17,18 +29,20 @@ import { DateInput } from "@/app/components/date-input";
 import { displayDate } from "@/lib/date-format";
 import { quantityProducts,quantityFields } from "@/lib/quantity-receipts.mjs";
 import { customStockCategories } from "@/lib/stock-categories.mjs";
-import { listServiceJobs,matchesServiceStockIssue,serviceOperations,serviceStockIssueFilters,serviceStockIssueKeys,serviceStockNotes } from "@/lib/workspace-service";
+import { canCompleteInventoryQC,canFinishInventoryService,listServiceJobs,matchesServiceStockIssue,serviceOperations,serviceStockIssues,serviceStockNotes,tokenIssueEditor } from "@/lib/workspace-service";
+import { readPhysicalAudit } from "@/lib/physical-audit";
 import { dateToday,locationLabel } from "@/lib/service-workflow";
 import {
   exactLaptopMatch,
-  cpuAccessoriesCategory,editableDetails,filterEvents,filterProducts,filterUnits,groupStock,inventoryEvents,inventoryPath,inventoryStatuses,inventoryUnits,inventoryUrl,inventoryVersion,
-  isAvailable,isPhysical,isService,isLiveLaptopStock,inventorySelections,readInventoryQuery,matchingStockProducts,memoryStorageCategory,modelAnalysis,otherProductsCategory,priceLabels,productStockBalances,productStockQuantity,productStockTotal,stockColumns,stockCounts,inventoryStockSites,tokenValues,transactionLocations,
+  canReportInventoryIssues,cpuAccessoriesCategory,editableDetails,filterEvents,filterProducts,filterUnits,groupStock,inventoryEvents,inventoryPath,inventoryStatuses,inventoryUnits,inventoryUrl,inventoryVersion,
+  isAvailable,isPhysical,isService,isLiveLaptopStock,laptopInventorySearch,inventorySelections,readInventoryQuery,matchingStockProducts,memoryStorageCategory,modelAnalysis,otherProductsCategory,priceLabels,productStockBalances,productStockQuantity,productStockTotal,stockColumns,stockCounts,inventoryStockSites,tokenValues,transactionLocations,
   type InventoryEvent,type InventoryQuery,type ProductStock,type Unit,
 } from "@/lib/workspace-inventory";
-import { DeleteFaultyToken,InventoryEditor,PrintInventory,ReturnEditor,StockModelSelect,TokenGrid } from "./inventory-controls";
+import { DeleteFaultyToken,InventoryEditor,MoveToServiceForm,OpenInventoryQC,PrintInventory,ReturnEditor,StockModelSelect,TokenGrid } from "./inventory-controls";
 import { otherInventoryCategories,primaryInventoryBrands as primaryBrands } from "./section-links";
 import { InventoryTransactionSummary,StockTransactionTimeline,TokenOverview,ProductOverview } from "./token-history";
 import { InventoryColumnFilters } from "./inventory-column-filters";
+import { TokenWiseInventory } from "./token-wise-inventory";
 import { LocationStockLabels } from "./inventory-overview";
 
 const modelTabs=[["overview","Overview"],["configurations","Configurations"],["tokens","Individual Tokens"],["transactions","Transaction History"],
@@ -57,8 +71,39 @@ export default function InventoryPage(props: PageProps<"/admin/inventory">) {
 async function InventoryContent({searchParams}:PageProps<"/admin/inventory">) {
   const actor=await readAdminSession();
   if(!actor)redirect("/admin/login");
-  if(actor.role!=="Owner / Super Admin")notFound();
-  const query=readInventoryQuery(await searchParams);
+  const requested=await searchParams;
+  if(requested.view==="token-wise"){
+    if(!hasWorkspacePermission(actor,"Inventory","View"))notFound();
+    const full=canViewFullWorkspace(actor);
+    const units=inventoryUnits().filter(unit=>full||canUseLocation(actor,unit.site));
+    const saleDates=full&&units.some(unit=>unit.status==="Sold")?new Map(
+      salesHistoryRows().reverse().flatMap(sale=>sale.tokens.map(token=>[token.toLowerCase(),sale.date] as const))
+    ):undefined;
+    return <TokenWiseInventory units={units} saleDates={saleDates}/>;
+  }
+  if(requested.view==="transactions"&&!requested.token&&!requested.model&&!requested.product)redirect("/admin/transactions");
+  if(!canViewFullWorkspace(actor)&&typeof requested.auditId==="string"&&/^\d+$/.test(requested.auditId)&&
+    typeof requested.token==="string"&&hasWorkspacePermission(actor,"Inventory","View")){
+    const report=readPhysicalAudit(actor,Number(requested.auditId));
+    const row=report?.checks.find(row=>row.token===requested.token);
+    if(!row)notFound();
+    return <AuditTokenDetails actor={actor} row={row} auditId={requested.auditId}/>;
+  }
+  if(!canViewFullWorkspace(actor)&&typeof requested.product==="string"){
+    if(!hasWorkspacePermission(actor,"Inventory","View"))notFound();
+    const product=quantityProducts().find(item=>item.id===requested.product);
+    if(!product)notFound();
+    const scope=(balances:Record<string,number>)=>Object.fromEntries(Object.entries(balances).filter(([site])=>canUseLocation(actor,site)));
+    const specifications=Object.fromEntries(Object.entries(product.specifications).filter(([label])=>
+      !priceLabels.includes(label as typeof priceLabels[number])||hasWorkspacePermission(actor,"Prices","View")||canStartWorkspaceOperation(actor,"Sales")));
+    const scoped={...product,specifications,balances:scope(product.balances),faulty:scope(product.faulty),reserved:scope(product.reserved),repair:scope(product.repair)};
+    if(![scoped.balances,scoped.faulty,scoped.reserved,scoped.repair].some(balances=>Object.values(balances).some(value=>value>0)))notFound();
+    return <main className="admin-inventory inventory-workspace"><h1>{product.name}</h1>
+      <ProductDetail product={scoped} q={readInventoryQuery(requested)} events={[]} actor={actor}/>
+    </main>;
+  }
+  if(!canViewFullWorkspace(actor))return <EmployeeModule actor={actor} module="Inventory" path="/admin/inventory" query={await searchParams}/>;
+  const query=readInventoryQuery(requested);
   if(query.saleModel&&!query.stockModel&&query.status==="on-hand")query.stockModel=query.saleModel;
   delete query.saleModel;
   const otherCategory=otherInventoryCategories.find(([category])=>category===(query.stockCategory||query.category||query.overallCategory));
@@ -95,10 +140,11 @@ async function InventoryContent({searchParams}:PageProps<"/admin/inventory">) {
   const laptopScope={status:query.status,brand:query.brand,stockScope:query.stockScope};
   const locationStock=laptopList?filterUnits(units,laptopScope):[];
   const selected=new Set((query.selected||"").split(",").filter(Boolean));
-  const matching=filterUnits(model.length?model:units,query);
+  const {matches:matching,soldSearchMatch}=laptopList?laptopInventorySearch(units,query)
+    :{matches:filterUnits(model.length?model:units,query),soldSearchMatch:false};
   const serviceOnly=query.status==="service" || query.stockStatus==="service" || query.filterAvailability==="service";
   const serviceNotes=!query.stockCategory&&serviceOnly?serviceStockNotes(matching):undefined;
-  const filtered=matching.filter((unit)=>matchesServiceStockIssue(serviceNotes,unit,query.serviceIssue));
+  const filtered=matching.filter(unit=>matchesServiceStockIssue(serviceNotes,unit,query.serviceIssue));
   const headingTotal=laptopList?locationStock.length:filtered.length;
   const stock=model.length?model:units;
   const filteredProducts=filterProducts(products,query);
@@ -108,7 +154,7 @@ async function InventoryContent({searchParams}:PageProps<"/admin/inventory">) {
   const exportHref=`${inventoryPath}/export?${new URLSearchParams({...query,view:stockView,...(query.token&&!unit?{tab:"transactions"}:{})})}`;
 
   const laptopStock=<LaptopStock view={view} products={products} productBalances={productBalances} units={units}
-    filtered={filtered} locationStock={locationStock} serviceNotes={serviceNotes} q={query}/>;
+    filtered={filtered} locationStock={locationStock} serviceNotes={serviceNotes} soldSearchMatch={soldSearchMatch} q={query}/>;
   const productStock=<ProductStockList products={products} balances={productBalances} categories={categories} q={query}/>;
 
   return <main className="admin-inventory inventory-workspace">
@@ -127,9 +173,8 @@ async function InventoryContent({searchParams}:PageProps<"/admin/inventory">) {
         <OverviewSaleActions events={tokenEvents}/>
       </TokenOverview>
         <StockTransactionTimeline q={{...query,token:tokenEvents[0].item}} events={tokenEvents}/></>
-      : product?<ProductDetail product={product} q={query} events={inventoryEvents(units,products,{kind:"product",items:[product.id],detailHistory:true})}/>
+      : product?<ProductDetail product={product} q={query} actor={actor} events={inventoryEvents(units,products,{kind:"product",items:[product.id],detailHistory:true})}/>
       : model.length?<ModelDetail units={stock} filtered={filtered} q={query} allUnits={units} products={products}/>
-      : view==="transactions"?<Transactions q={query} events={inventoryEvents(units,products)} showStockFilters/>
       : view==="bulk"?<Editor units={filtered.filter((unit)=>selected.has(unit.token))}/>: view==="products"?productStock
       : laptopOverview?<div id="overall-inventory-details" className="inventory-overall-details">
         {laptopStock}
@@ -176,8 +221,8 @@ function capacityInGB(value:string|undefined) {
   return Number(match[1])*(unit==="TB"?1024:unit==="MB"?1/1024:1);
 }
 
-function LaptopStock({units,filtered,locationStock,serviceNotes,products,productBalances,q,view}:{
-  units:Unit[];filtered:Unit[];locationStock:Unit[];serviceNotes?:Map<string,string>;
+function LaptopStock({units,filtered,locationStock,serviceNotes,soldSearchMatch,products,productBalances,q,view}:{
+  units:Unit[];filtered:Unit[];locationStock:Unit[];serviceNotes?:Map<string,string>;soldSearchMatch:boolean;
   products:ProductStock[];productBalances:ProductBalances;q:InventoryQuery;view:string;
 }) {
   const availableOnly=q.status==="on-hand";
@@ -203,14 +248,18 @@ function LaptopStock({units,filtered,locationStock,serviceNotes,products,product
     .map(({key,unit})=>({key,label:unitName(unit)||"Unknown model"}));
   const selectedModel=q.stockModel?units.find((unit)=>unit.modelKey===q.stockModel):undefined;
   const selectedBrand=q.stockBrand||q.brand;
-  const selectedIssue=serviceNotes&&serviceStockIssueFilters.find(({key})=>key===q.serviceIssue);
-  const issueCounts=new Map<string,number>();
+  const issueCounts=new Map<string,{key:string;label:string;count:number}>();
   if(serviceNotes)for(const unit of units) {
     if(!serviceNotes.has(unit.token))continue;
-    for(const issue of serviceStockIssueKeys(serviceNotes.get(unit.token),unit.site==="Other" || unit.status==="Outside Service"))
-      issueCounts.set(issue,(issueCounts.get(issue)??0)+1);
+    for(const issue of serviceStockIssues(serviceNotes.get(unit.token),unit)) {
+      const current=issueCounts.get(issue.key);
+      if(current)current.count++;
+      else issueCounts.set(issue.key,{...issue,count:1});
+    }
   }
-  const scope=[selectedLocations.map(locationLabel).join(", "),selectedModel?unitName(selectedModel):selectedBrand,selectedIssue&&selectedIssue.label].filter(Boolean).join(" · ");
+  const selectedIssue=q.serviceIssue?issueCounts.get(q.serviceIssue)?.label ?? (q.serviceIssue==="other"?"Other issues":undefined):undefined;
+  const issueCards=[...issueCounts.values()].sort((a,b)=>Number(b.key==="qc-pending")-Number(a.key==="qc-pending")||a.label.localeCompare(b.label));
+  const scope=[selectedLocations.map(locationLabel).join(", "),selectedModel?unitName(selectedModel):selectedBrand,selectedIssue].filter(Boolean).join(" · ");
   const href=(update:Record<string,string|undefined>)=>tabLink(q,{view,...update});
   const locationHref=(site?:string)=> {
     const locations=site ? selectedLocations.includes(site) ? selectedLocations.filter(location=>location!==site) : [...selectedLocations,site] : [];
@@ -253,7 +302,7 @@ function LaptopStock({units,filtered,locationStock,serviceNotes,products,product
         })}
       </ul>
     </section>
-    <div className={serviceNotes&&!overallLaptops?"inventory-service-breakdowns":undefined}>
+    <div>
       <section aria-labelledby={brandPage?undefined:"available-models"} aria-label={brandPage?"Stock by availability":undefined}
         className="admin-card inventory-available-section">
         {brandPage?<ul className="inventory-brand-statuses">
@@ -284,14 +333,14 @@ function LaptopStock({units,filtered,locationStock,serviceNotes,products,product
       {serviceNotes&&<section aria-labelledby="service-issues" className="admin-card inventory-available-section">
         <div className="inventory-panel-title">
           <h2 id="service-issues">Service by Issue</h2>
-          {selectedIssue&&<Link href={href({serviceIssue:undefined})}>All issues</Link>}
+          {q.serviceIssue&&<Link href={href({serviceIssue:undefined})}>All issues</Link>}
         </div>
-        <ul className="inventory-available-issues">
-          {serviceStockIssueFilters.map(({key,label})=><li key={key}><Link href={href({serviceIssue:key})+"#available-details"}
+        {issueCards.length?<ul className="inventory-available-issues">
+          {issueCards.map(({key,label,count})=><li key={key}><Link href={href({serviceIssue:key})+"#available-details"}
             aria-current={q.serviceIssue===key?"true":undefined}>
-            <span>{label}</span><strong>{qty(issueCounts.get(key)??0)}</strong>
+            <span>{label}</span><strong>{qty(count)}</strong>
           </Link></li>)}
-        </ul>
+        </ul>:<p>No service issues in this view.</p>}
       </section>}
     </div>
     <section id="available-details" aria-labelledby="available-details-heading" className="admin-card inventory-available-section">
@@ -304,13 +353,19 @@ function LaptopStock({units,filtered,locationStock,serviceNotes,products,product
         <h2 id="available-details-heading">{detailsTitle}</h2>
         {filtersByDetails&&filters}
         {!brandPage&&<p className="inventory-available-scope">{scope||"All locations and models"} · {qty(filtered.length)} {q.stockModel||q.filterModel||selectedIssue?(filtered.length===1?"matching laptop":"matching laptops"):availableOnly?"available":filtered.length===1?"laptop":"laptops"}</p>}
-        <LaptopGroups units={filtered} q={q} serviceNotes={serviceNotes}/>
+        {soldSearchMatch&&<p role="status">
+          {filtered.length?"Some matching laptops have already been sold. ":"Matched stock has already been sold. "}
+          <Link href={inventoryUrl({view:"laptops",status:"sold",q:q.q,stockBrand:q.stockBrand||q.brand})+"#available-details"}>Check Sold Stock</Link>
+        </p>}
+        {(!soldSearchMatch||filtered.length>0)&&<LaptopGroups units={filtered} q={q} serviceNotes={serviceNotes}/>}
       </>}
     </section>
   </div>;
 }
 
-type SoldActions={href:string;reference:string;edit?:string;remove?:string;message:string};
+type SoldActions={href:string;reference:string;edit?:string;remove?:string;message:()=>string;
+  customer:string;phone:string;amount:number|null;date:string};
+const soldStockView=(q:InventoryQuery)=>q.status==="sold"||q.stockStatus==="sold"||q.filterAvailability==="sold";
 
 function soldSaleActions(keyBy:"token"|"sale"="token") {
   const recorded = new Map(recordedSales().map(sale=>[sale.href,sale]));
@@ -321,16 +376,24 @@ function soldSaleActions(keyBy:"token"|"sale"="token") {
     if (!native && !source) continue;
     const edit = native ? sale.href+"?action=edit" : source && workspaceCheckRecord(source) ? workspaceRecordLink(source) : undefined;
     const remove = native ? sale.href+"?action=reverse" : undefined;
-    const message = operationMessage(sale.reference,sale.date,[
-      ["Customer name",sale.customer],["Contact number",sale.phone],
-      ["Model",source?.lines.map(line=>[line.name,...line.description].filter(Boolean).join(" · ")).join("\n") || sale.models.join(", ")],
-      ["Token no",sale.tokens.join(", ")],["Selling location",sale.location],
-      ["Sale amount",sale.total===null?"":money.format(sale.total/100)],
-      ["Payment details",source?.payments.map(payment=>[payment.amount===null?"":money.format(payment.amount/100),payment.account].filter(Boolean).join(" ")).join("\n")],
-    ]);
+    const message=()=>{
+      const id=Number(sale.href.split("/").at(-1));
+      const lines=source?recordedSaleShareItems(source):saleShareItems(saleLines(id));
+      const payments=source?.payments??salePayments(id);
+      return stockItemsWhatsAppMessage(sale.reference,sale.date,[
+        ["Customer name",sale.customer],["Contact number",sale.phone],["Selling location",sale.location],
+        ["Sale amount",sale.total===null?"":money.format(sale.total/100)],
+        ["Payment details",payments.map(payment=>[payment.amount===null?"":money.format(payment.amount/100),payment.account].filter(Boolean).join(" ")).join("\n")],
+      ],lines,"Items sold");
+    };
     const keys = keyBy==="sale" ? [sale.href] : sale.tokens.map(token=>token.toLowerCase());
+    const nativeLines=keyBy==="token"&&native&&!source&&keys.some(key=>!actions.has(key))?saleLines(Number(sale.href.split("/").at(-1))):[];
     for (const key of keys) {
-      if (!actions.has(key)) actions.set(key,{href:sale.href,reference:sale.reference,edit,remove,message});
+      if(actions.has(key))continue;
+      const line=nativeLines.find(item=>item.kind==="laptop"&&item.stock_id.toLowerCase()===key);
+      const recordedLine=source?.lines.find(item=>item.stockId.toLowerCase()===key);
+      const amount=keyBy==="sale"?sale.total:line?line.unit_price*line.quantity:recordedLine?.amount??null;
+      actions.set(key,{href:sale.href,reference:sale.reference,edit,remove,message,customer:sale.customer,phone:sale.phone,amount,date:sale.date});
     }
   }
   return actions;
@@ -340,7 +403,7 @@ function SoldSaleActions({actions,showEditAndShare=true}:{actions:SoldActions;sh
   return <>
     {showEditAndShare&&actions.edit&&<Link href={actions.edit}>Edit</Link>}
     {actions.remove&&<Link href={actions.remove}>Delete / Reverse</Link>}
-    {showEditAndShare&&<WhatsAppShare message={actions.message}/>}
+    {showEditAndShare&&<WhatsAppShare message={actions.message()}/>}
   </>;
 }
 
@@ -366,6 +429,12 @@ function OverviewSaleActions({events}:{events:InventoryEvent[]}) {
 
 function LaptopGroups({units,q,serviceNotes}:{units:Unit[];q:InventoryQuery;serviceNotes?:Map<string,string>}) {
   const saleActions=units.some(unit=>unit.status==="Sold")?soldSaleActions():undefined;
+  const soldView=soldStockView(q)||units.every(unit=>unit.status==="Sold");
+  const columns=soldView?laptopColumns.map(([field,label])=>[field,field==="offer"?"Amount Sold":label] as const):laptopColumns;
+  const groupPrices=(items:Unit[])=>soldView?items.flatMap(item=>{
+    const amount=saleActions?.get(item.token.toLowerCase())?.amount;
+    return amount==null?[]:[amount/100];
+  }):items.map(item=>item.prices["Offer Price"]).filter(value=>/^\d+(?:\.\d+)?$/.test(value)).map(Number);
   const groups=new Map<string,Unit[]>();
   for(const unit of units) {
     const key=JSON.stringify([unit.modelKey,unit.processor.toLowerCase().replace(/\s+/g," "),...["RAM","SSD"].map((field)=>unit.fields[field]?.toLowerCase().replace(/\s+/g,"")||""),unit.fields.Graphics?.toLowerCase().trim().replace(/\s+/g," ")||""]);
@@ -373,14 +442,16 @@ function LaptopGroups({units,q,serviceNotes}:{units:Unit[];q:InventoryQuery;serv
     if(group)group.push(unit);
     else groups.set(key,[unit]);
   }
-  if(!groups.size)return <p>No matching laptops.</p>;
+  if(!groups.size)return <p role="status">{serviceNotes&&q.q?.trim()
+    ? <>“{q.q.trim()}” is not available in Service Stock.</>
+    : "No matching laptops."}</p>;
 
   const compare=new Intl.Collator("en",{numeric:true,sensitivity:"base"}).compare;
-  const column=laptopColumns.find(([field])=>q.stockSort===field+"-asc"||q.stockSort===field+"-desc");
+  const column=columns.find(([field])=>q.stockSort===field+"-asc"||q.stockSort===field+"-desc");
   const direction=q.stockSort?.endsWith("-desc")?-1:1;
   const ordered=[...groups].map(([key,items])=>{
     const unit=items[0];
-    const offerPrices=items.map((item)=>item.prices["Offer Price"]).filter((value)=>/^\d+(?:\.\d+)?$/.test(value)).map(Number);
+    const offerPrices=groupPrices(items);
     const values={
       model:unitName(unit)||undefined,
       processor:unit.processor||undefined,
@@ -402,23 +473,25 @@ function LaptopGroups({units,q,serviceNotes}:{units:Unit[];q:InventoryQuery;serv
     return direction*order||compare(a.items[0].token,b.items[0].token);
   });
 
-  return <InventoryColumnFilters laptops columns={columnOptions(laptopColumns,q)} sort={q.stockSort}
+  return <InventoryColumnFilters laptops columns={columnOptions(columns,q)} sort={q.stockSort}
     rows={ordered.map(({key,items},index)=>{
       const unit=items[0];
+      const amounts=soldView?[...new Set(groupPrices(items))].sort((a,b)=>a-b):[];
+      const soldAmount=amounts.length?money.format(amounts[0])+(amounts.length>1?" – "+money.format(amounts.at(-1)!):""):"—";
       const values={
         model:unitName(unit)||"Unknown model",
         processor:unit.processor||"Unknown processor",
         ram:unit.fields.RAM||"Unknown RAM",
         ssd:unit.fields.SSD||"Unknown SSD",
         graphics:unit.fields.Graphics||"—",
-        offer:priceRange(items,"Offer Price"),
+        offer:soldView?soldAmount:priceRange(items,"Offer Price"),
         total:qty(items.length),
       };
       return {key,values,content:<details name="laptop-stock-groups" className="inventory-laptop-group" open={index===0&&ordered[0].exact}>
         <summary>
           <span className="inventory-group-name">{values.model}</span>
           <span data-mobile-label="Processor">{values.processor}</span><span data-mobile-label="RAM">{values.ram}</span><span data-mobile-label="SSD">{values.ssd}</span>
-          <span data-mobile-label="Graphics">{values.graphics}</span><span data-mobile-label="Offer price">{values.offer}</span>
+          <span data-mobile-label="Graphics">{values.graphics}</span><span data-mobile-label={soldView?"Amount Sold":"Offer price"}>{values.offer}</span>
           <strong data-mobile-label="Laptops" aria-label={`${values.total} laptops`}>{values.total}</strong>
         </summary>
         <div className="inventory-group-tokens">
@@ -463,8 +536,8 @@ function LaptopFilters({q,units,view,models,configurations=false}:{
           <option value="processor-desc">Processor Z–A</option>
         </>}
         {models && laptopColumns.filter(([field])=>field!=="model").flatMap(([field,label])=>[
-          <option key={field+"-asc"} value={field+"-asc"}>{label} ascending</option>,
-          <option key={field+"-desc"} value={field+"-desc"}>{label} descending</option>,
+          <option key={field+"-asc"} value={field+"-asc"}>{field==="offer"&&soldStockView(q)?"Amount Sold":label} ascending</option>,
+          <option key={field+"-desc"} value={field+"-desc"}>{field==="offer"&&soldStockView(q)?"Amount Sold":label} descending</option>,
         ])}
       </select></label>
     </div>
@@ -499,25 +572,27 @@ function Tokens({units,q,serviceNotes,saleActions}:{units:Unit[];q:InventoryQuer
   if(!units.length)return <p>No matching tokens.</p>;
   const serviceStock=q.status==="service"||q.stockStatus==="service"||q.filterAvailability==="service";
   const issues=serviceStock?(serviceNotes??serviceStockNotes(units)):undefined;
+  const soldView=soldStockView(q)||units.every(unit=>unit.status==="Sold");
   const fields=["Stock Status","Brand","Series","Model","Processor","RAM","SSD","Condition","Location",
-    ...(issues?["Issue / Remarks"]:["Offer Price","Final Price"]),"Serial number"];
+    ...(soldView?["Customer Name","Contact Number","Amount Sold"]:[...(issues?["Issues"]:["Offer Price","Final Price"]),"Serial number"])];
   const bulkHref=q.model?inventoryUrl({model:q.model,tab:"pricing",config:q.config}):inventoryUrl({...q,view:"bulk",edit:"prices"});
   const [sortField,sortDirection]=q.stockSort?.split("-") ?? [];
   const field = sortField==="model" ? "Model" : sortField==="processor" ? "Processor" : "";
   const initialSort=field ? {index:fields.indexOf(field),descending:sortDirection==="desc"} : undefined;
   const hasSold=units.some(unit=>unit.status==="Sold");
   const actions=hasSold?(saleActions??soldSaleActions()):undefined;
-  const soldView=q.status==="sold" || q.stockStatus==="sold" || q.filterAvailability==="sold";
   const rows=units.map((u)=>{
     const sale=u.status==="Sold"?actions?.get(u.token.toLowerCase()):undefined;
     const stock = u.status==="Sold" ? "sold" as const : isService(u) ? "service" as const : undefined;
-    const status = stock==="sold" ? "Sold" : stock==="service" ? "Service" : isAvailable(u) ? "Available for Sale" : u.status || "Unverified";
+    const soldDate=displayDate(sale?.date).replaceAll("-","/");
+    const status = u.status==="Pending QC" ? "QC Pending" : stock==="sold" ? (soldDate?`Sold (${soldDate})`:"Sold") : stock==="service" ? "Service" : isAvailable(u) ? "Available for Sale" : u.status || "Unverified";
     return {token:u.token,href:inventoryUrl({token:u.token}),stock,
-    actions:sale&&(soldView||sale.remove)?<SoldSaleActions actions={sale} showEditAndShare={soldView}/>:undefined,
+    actions:!soldView&&sale?.remove?<SoldSaleActions actions={sale} showEditAndShare={false}/>:undefined,
     cells:[status,u.brand,u.series,u.model,u.processor,u.fields.RAM,u.fields.SSD,u.condition,locationLabel(u.site),
-      ...(issues?[issues.get(u.token)||"No issue recorded"]:[price(u.prices["Offer Price"]),price(u.prices["Final Price"])]),u.serial]};
+      ...(soldView?[sale?.customer||"—",sale?.phone||"—",sale?.amount==null?"—":money.format(sale.amount/100)]:
+        [...(issues?[issues.get(u.token)||"No issue recorded"]:[price(u.prices["Offer Price"]),price(u.prices["Final Price"])]),u.serial])]};
   });
-  return <TokenGrid hasActions={rows.some(row=>!!row.actions)} key={`${q.stockSort||""}:${serviceStock}`}
+  return <TokenGrid soldView={soldView} hasActions={rows.some(row=>!!row.actions)} key={`${q.stockSort||""}:${serviceStock}:${soldView}`}
     initialSort={initialSort} fields={fields} bulkHref={hasSold?undefined:bulkHref} rows={rows}/>;
 }
 
@@ -564,11 +639,39 @@ function PriceTable({units}:{units:Unit[]}) {
       {priceLabels.map((label)=><td key={label}>{label==="Sale Between"?unit.prices[label]||"—":price(unit.prices[label])}</td>)}</tr>)}</tbody></WorkspaceTable></div>;
 }
 
-function Editor({units,mode="prices",cancelHref}:{units:Unit[];mode?:"prices"|"details";cancelHref?:string}) {
+function Editor({units,mode="prices",cancelHref,issues,auditId}:{units:Unit[];mode?:"prices"|"details";cancelHref?:string;auditId?:string;issues?:ReturnType<typeof tokenIssueEditor>}) {
   if(!units.length)return null;
-  return <div className="inventory-print-hide"><InventoryEditor mode={mode} cancelHref={cancelHref} fields={mode==="prices"?priceLabels:[...editableDetails.slice(1),editableDetails[0]]}
-    key={units.map(inventoryVersion).join(":")} entries={units.map((unit)=>({token:unit.token,label:[unit.processor,unit.fields.RAM,unit.fields.SSD,unit.condition].filter(Boolean).join(" · "),
-      values:tokenValues(unit),version:inventoryVersion(unit)}))}/></div>;
+  return <div className="inventory-print-hide"><InventoryEditor mode={mode} cancelHref={cancelHref} auditId={auditId} fields={mode==="prices"?priceLabels:[...editableDetails.slice(1),editableDetails[0]]}
+    serviceIssues={issues?{issues:issues.issues,version:issues.version}:undefined}
+    key={units.map(inventoryVersion).join(":")+String(issues?.version ?? "")} entries={units.map((unit)=>({token:unit.token,label:[unit.processor,unit.fields.RAM,unit.fields.SSD,unit.condition].filter(Boolean).join(" · "),
+      values:{...tokenValues(unit),...(issues?{Remarks:issues.remarks}:{})},requiresSerial:isAvailable(unit),version:inventoryVersion(unit)}))}/></div>;
+}
+
+function AuditTokenDetails({actor,row,auditId}:{
+  actor:NonNullable<Awaited<ReturnType<typeof readAdminSession>>>;
+  row:NonNullable<ReturnType<typeof readPhysicalAudit>>["checks"][number];auditId:string;
+}) {
+  const {laptop,unit,issues}=row;
+  const job=unit?listServiceJobs().find(job=>job.kind==="Internal Service"&&job.device.token?.toLowerCase()===row.token.toLowerCase()&&
+    !["Service Done","Deleted"].includes(job.status)):undefined;
+  const operations=job?serviceOperations(actor,job):[];
+  const serviceLink=(mode:string)=>"/admin/service?"+new URLSearchParams({job:job!.id,mode,auditId})+"#update-job";
+  const finish=unit&&!job&&isService(unit)&&issues.some(issue=>!/^qc pending$/i.test(issue))&&canFinishInventoryService(actor,unit.site);
+  return <main className="admin-inventory">
+    <h1>Token {row.token}</h1>
+    <section className="admin-card">
+      <h2>{[laptop.brand,laptop.series,laptop.model].filter(Boolean).join(" ")}</h2>
+      <Details data={[["Serial Number",laptop.serial],["Processor",laptop.processor],["RAM",laptop.ram],["SSD",laptop.ssd],["Condition",laptop.condition]]}/>
+      {issues.length>0&&<ul>{issues.map(issue=><li key={issue}>{issue}</li>)}</ul>}
+      <nav className="inventory-actions" aria-label="Audit token actions">
+        <Link href={"/admin/audit?id="+auditId}>Back to Audit</Link>
+        {operations.includes("complete")&&<Link href={serviceLink("complete")}>Service Done</Link>}
+        {operations.includes("qc")&&<Link href={serviceLink("qc")}>Complete QC</Link>}
+        {finish&&<OpenInventoryQC token={row.token} auditId={auditId} complete/>}
+        {unit&&!job&&!finish&&unit.status==="Pending QC"&&canCompleteInventoryQC(actor,unit.site)&&<OpenInventoryQC token={row.token} auditId={auditId}/>}
+      </nav>
+    </section>
+  </main>;
 }
 
 function TokenDetail({unit,q,events,actor,replacements}:{unit:Unit;q:InventoryQuery;events:InventoryEvent[];replacements:Unit[];actor:NonNullable<Awaited<ReturnType<typeof readAdminSession>>>}) {
@@ -576,46 +679,63 @@ function TokenDetail({unit,q,events,actor,replacements}:{unit:Unit;q:InventoryQu
   const retiredFaulty=unit.retiredFaulty===true;
   const sold=unit.status==="Sold";
   const saleActions=sold?soldSaleActions().get(unit.token.toLowerCase()):undefined;
-  const job=isService(unit)||["Inspection Pending","Pending QC"].includes(unit.status||"")
+  const job=editable
     ?listServiceJobs().find((item)=>item.kind==="Internal Service"&&item.device.token?.toLowerCase()===unit.token.toLowerCase()&&!["Service Done","Deleted"].includes(item.status)):undefined;
   const operations=job?serviceOperations(actor,job):[];
+  const canMoveToService=!job&&canReportInventoryIssues(actor,unit);
+  const issues=isService(unit)||unit.fields["Service Issues"]||q.edit==="details"&&(editable||retiredFaulty)&&actor.role==="Owner / Super Admin"
+    ?tokenIssueEditor(unit,isService(unit)):undefined;
+  const finishUnlinked=!job&&isService(unit)&&["Service","Inspection Pending","Pending QC","On hand"].includes(unit.status??"")&&
+    issues?.issues.length&&canFinishInventoryService(actor,unit.site);
   const link=(path:string,params:Record<string,string>)=>`${path}?${new URLSearchParams(params)}`;
-  const editHref=(edit?:string)=>inventoryUrl({token:unit.token,historyOrder:q.historyOrder,edit});
+  const auditId=/^\d+$/.test(q.auditId??"")?q.auditId:"";
+  const editHref=(edit?:string)=>inventoryUrl({token:unit.token,historyOrder:q.historyOrder,edit,auditId});
   const original=events.find((event)=>event.type===(sold?"Stock OUT / Sale":"Stock IN")&&event.href&&event.countsForAnalysis!==false)
     ||events.find((event)=>event.href&&event.href!==inventoryUrl({token:unit.token}));
+  const creation=events.find(event=>event.type==="Stock IN"&&event.countsForAnalysis!==false&&
+    /^\/admin\/stock\/in\/[a-f0-9-]{36}$/.test(event.href??""));
   const saleId = original?.type === "Stock OUT / Sale" && original.href?.match(/^\/admin\/sales\/(\d+)$/)?.[1];
   const returnHref = saleId ? link("/admin/replacements",{sale:saleId,token:unit.token}) : editHref("return");
   return <>
-    <TokenOverview token={unit.token} unit={unit} events={events}>
+    <TokenOverview token={unit.token} unit={unit} events={events} serviceIssues={issues}>
       <nav className="inventory-actions token-quick-actions inventory-print-hide" aria-label="Token quick actions">
+        {auditId&&<Link href={"/admin/audit?id="+auditId}>Back to Audit</Link>}
         {(editable||retiredFaulty)&&<Link href={editHref("details")}>Edit Details</Link>}
         {editable&&<Link href={editHref("prices")}>Update Price</Link>}
+        {actor.role==="Owner / Super Admin"&&editable&&creation?.href&&<Link href={creation.href+"?edit=1#receipt-editor"}>Edit Token Number</Link>}
         {retiredFaulty&&<>
           <Link href={editHref("delete")+"#delete-token"} data-danger="true">Delete</Link>
-          <WhatsAppShare message={[
-            `Token ${unit.token}`,unitName(unit),
-            [unit.processor,unit.fields.RAM,unit.fields.SSD].filter(Boolean).join(" · "),
-            `Condition: ${unit.condition}`,`Location: ${locationLabel(unit.site)}`,
-          ].filter(Boolean).join("\n")}/>
+          <WhatsAppShare message={stockItemsWhatsAppMessage("Faulty Stock",dateToday(),[
+            ["Condition",unit.condition],["Location",locationLabel(unit.site)],
+          ],[{kind:"laptop",reference:unit.token,name:unitName(unit),fields:unit.fields,quantity:1,faulty:true}],"Items")}/>
         </>}
         {saleActions&&<SoldSaleActions actions={saleActions}/>}
         {sold&&<Link href={returnHref}>Return or Replace</Link>}
         {isAvailable(unit)&&<Link href={link("/admin/sales/new",{token:unit.token})}>New Sale</Link>}
         {actor.role==="Owner / Super Admin"&&editable&&<Link href={link("/admin/components",{view:"new",token:unit.token,...(job?{job:job.id}:{})})}>Component Movement</Link>}
-        {editable&&unit.site!=="Unverified location"&&!job&&<>
-          {isAvailable(unit)&&<Link href={link("/admin/transfers/new",{token:unit.token,purpose:"Stock Move"})}>Transfer</Link>}
-          {["On hand","Unverified"].includes(unit.status||"")&&<Link href={link("/admin/transfers/new",{token:unit.token,purpose:"Service Move"})}>Service</Link>}
-          {(isService(unit)||unit.status==="Inspection Pending")&&<Link href={link("/admin/service",{entry:"1",new:"1",token:unit.token})}>Service</Link>}
-        </>}
-        {job&&<Link href={link("/admin/service",{job:job.id})}>Service</Link>}
-        {job&&operations.includes("complete")&&<Link href={link("/admin/service",{job:job.id,mode:"complete"})+"#update-job"}>Service Done</Link>}
-        {job&&operations.includes("qc")&&<Link href={link("/admin/service",{job:job.id})+"#update-job"}>Complete QC</Link>}
+        {editable&&unit.site!=="Unverified location"&&canConfirmWorkspaceOperation(actor,"Stock Operations")&&
+          (isAvailable(unit)&&!job||isServiceMoveLaptop(unit.status,unit.condition)&&job?.status!=="Outside Service")&&
+          <Link href={link("/admin/transfers/new",{token:unit.token,purpose:"Stock Move"})}>Stock Move</Link>}
+        {canMoveToService&&<Link href={editHref("move-to-service")+"#move-to-service"}>Move to Service</Link>}
+        {editable&&unit.site!=="Unverified location"&&!job&&!finishUnlinked&&isService(unit)&&
+          <Link href={link("/admin/service",{entry:"1",new:"1",token:unit.token})}>Open Service Job</Link>}
+        {job&&operations.includes("complete")&&<Link href={link("/admin/service",{job:job.id,mode:"complete",auditId})+"#update-job"}>Service Done</Link>}
+        {job&&<Link href={link("/admin/service",{job:job.id,auditId})}>View Service Job</Link>}
+        {job&&operations.includes("qc")&&<Link href={link("/admin/service",{qc:"1",job:job.id,mode:"qc",auditId})+"#update-job"}>Complete QC</Link>}
+        {Boolean(finishUnlinked)&&<OpenInventoryQC token={unit.token} complete auditId={auditId}/>}
+        {!job&&!finishUnlinked&&unit.status==="Pending QC"&&canCompleteInventoryQC(actor,unit.site)&&<OpenInventoryQC token={unit.token} auditId={auditId}/>}
         {original?.href&&<Link href={original.href}>View Original Transaction</Link>}
       </nav>
     </TokenOverview>
+    {q.updated==="1"&&!q.edit&&<p className="admin-card" role="status">Inventory details saved.</p>}
+    {(q.issueSaved==="service"||q.issueSaved==="sale")&&<p className="admin-card" role="status">
+      {q.issueSaved==="service"?"Issues recorded and laptop moved to Service.":"Issues recorded. Laptop is still available for sale."}
+    </p>}
+    {q.edit==="move-to-service"&&canMoveToService&&<MoveToServiceForm token={unit.token} version={inventoryVersion(unit)}
+      condition={unit.condition} canKeepForSale={isAvailable(unit)} cancelHref={editHref()}/>}
     {q.edit==="prices"&&editable&&<Editor units={[unit]} cancelHref={editHref()}/>}
     {q.edit==="delete"&&retiredFaulty&&<DeleteFaultyToken token={unit.token} version={inventoryVersion(unit)} cancelHref={editHref()}/>}
-    {q.edit==="details"&&(editable||retiredFaulty)&&<Editor units={[unit]} mode="details" cancelHref={editHref()}/>}
+    {q.edit==="details"&&(editable||retiredFaulty)&&<Editor units={[unit]} mode="details" cancelHref={editHref()} auditId={auditId} issues={actor.role==="Owner / Super Admin"?issues:undefined}/>}
     {q.edit==="return"&&sold&&!saleId&&<ReturnEditor token={unit.token} version={inventoryVersion(unit)} date={dateToday()}
       reference={events.find((event)=>event.type==="Stock OUT / Sale"&&event.countsForAnalysis!==false)?.reference || ""}
       sites={inventoryStockSites().map((site)=>({label:locationLabel(site),value:site}))}
@@ -727,7 +847,7 @@ function ProductStockGroups({products,balances,q}:{products:ProductStock[];balan
 }
 
 const sumBalances=(value:Record<string,number>)=>Object.values(value).reduce((sum,n)=>sum+n,0);
-const productAvailable=(product:ProductStock)=>inventoryStockSites().reduce((sum,site)=>sum+(product.balances[site]||0),0);
+const productAvailable=(product:ProductStock)=>product.serviceHold?0:inventoryStockSites().reduce((sum,site)=>sum+(product.balances[site]||0),0);
 function ProductTable({products,module}:{products:ProductStock[];module?:string}) {
   if(!products.length)return <p>No matching products.</p>;
   const columns=["Product ID","Product","Category","Specifications",...inventoryStockSites().map(locationLabel),"In Transit","Usable Qty","Faulty Qty","Reserved Qty","Available Qty"];
@@ -740,37 +860,69 @@ function ProductTable({products,module}:{products:ProductStock[];module?:string}
           const quantity=(p.balances[site]||0)+(p.faulty[site]||0);
           return <td key={site} data-column-value={quantity}><Count value={quantity} href={inventoryUrl({view:"products",product:p.id,txLocation:site,module})} label={locationLabel(site)}/></td>;
         })}
-        {[sumBalances(p.balances)-(p.balances.Reserved||0),sumBalances(p.faulty),p.balances.Reserved||0,productAvailable(p)].map((value,index)=><td key={index} data-column-value={value}><Count value={value} href={url} label={columns[9+index]}/></td>)}
+        {[p.serviceHold?0:sumBalances(p.balances)-(p.balances.Reserved||0),sumBalances(p.faulty),p.balances.Reserved||0,productAvailable(p)].map((value,index)=><td key={index} data-column-value={value}><Count value={value} href={url} label={columns[9+index]}/></td>)}
       </tr>;
     })}</tbody></WorkspaceTable></div>;
 }
 
-function ProductDetail({product,q,events}:{product:ProductStock;q:InventoryQuery;events:InventoryEvent[]}) {
+function ProductDetail({product,q,events,actor}:{product:ProductStock;q:InventoryQuery;events:InventoryEvent[];actor:NonNullable<Awaited<ReturnType<typeof readAdminSession>>>}) {
   const locations=[...new Set([...inventoryStockSites(),...Object.keys(product.balances),...Object.keys(product.faulty)])].filter((key)=>key!=="Reserved");
+  const toy=product.category==="Toys";
+  const visibleLocations=toy?locations.filter(site=>product.balances[site]>0||product.faulty[site]>0):locations;
   const route={view:"products",product:product.id,module:q.module,historyOrder:q.historyOrder};
   const original=events.find((event)=>event.type==="Stock IN"&&event.href)||events.find((event)=>event.href);
+  const editable=actor.role==="Owner / Super Admin"&&editableQuantityCategories.includes(product.category);
+  const detailHref=inventoryUrl({...route,txLocation:q.txLocation});
+  const link=(path:string,params:Record<string,string>)=>`${path}?${new URLSearchParams(params)}`;
+  const params=new URLSearchParams({product:product.id});
+  if(q.txLocation)params.set("location",q.txLocation);
+  const canSell=!product.serviceHold&&canStartWorkspaceOperation(actor,"Sales")&&saleLocationsFor(actor).some(site=>product.balances[site]>0);
+  const submenus=employeeSubmenus(actor);
+  const canMove=canConfirmWorkspaceOperation(actor,"Stock Operations")&&
+    (!submenus||submenus.includes(transferSubmenu("Stock Move")))&&
+    transactionLocationsFor("transfers",transferLocations).some(site=>canUseLocation(actor,site)&&(product.balances[site]>0||canMoveFaultyQuantity(product.category)&&product.faulty[site]>0));
+  const canPrice=productAvailable(product)>0&&hasWorkspacePermission(actor,"Prices","View")&&hasWorkspacePermission(actor,"Prices","Edit");
+  const canMoveComponent=["RAM","SSD","Spare Parts"].includes(product.category)&&canStartWorkspaceOperation(actor,"Components");
   return <>
     <ProductOverview product={product} quantities={[
+      ...(product.serviceHold?[["Current Condition","Service"] as [string,string]]:[]),
       ["Available Qty",qty(productAvailable(product))],
-      ["Usable Qty",qty(sumBalances(product.balances)-(product.balances.Reserved||0))],
+      [product.serviceHold?"Service Qty":"Usable Qty",qty(sumBalances(product.balances)-(product.balances.Reserved||0))],
       ["Faulty Qty",qty(sumBalances(product.faulty))],
       ["Reserved Qty",qty(product.balances.Reserved||0)],
     ]}>
-      <dl className="token-current-details">
-        {locations.map((site)=><div key={site}>
-          <dt><span className="token-current-icon"><StoreIcon name="pin"/></span>{locationLabel(site)}</dt>
-          <dd><Link href={inventoryUrl({...route,txLocation:site})+"#inventory-history"}
-            aria-label={`View transactions at ${locationLabel(site)}`} aria-current={q.txLocation===site?"true":undefined}>
-            {qty(product.balances[site]||0)} usable · {qty(product.faulty[site]||0)} faulty
-          </Link></dd>
-        </div>)}
-      </dl>
-      {original?.href&&<nav className="inventory-actions token-quick-actions inventory-print-hide" aria-label="Product quick actions">
-        <Link href={original.href}>View Original Transaction</Link>
-      </nav>}
+      {visibleLocations.length>0?<dl className="token-current-details">
+        {visibleLocations.map((site)=>{
+          const usable=product.balances[site]||0,faulty=product.faulty[site]||0;
+          const stock=toy
+            ? [usable>0?`${qty(usable)} ${site==="In Transit"?"in transit":"available"}`:"",faulty>0?`${qty(faulty)} faulty`:""].filter(Boolean).join(" · ")
+            : `${qty(usable)} ${product.serviceHold?"in service":"usable"} · ${qty(faulty)} faulty`;
+          return <div key={site}>
+            <dt><span className="token-current-icon"><StoreIcon name="pin"/></span>{locationLabel(site)}</dt>
+            <dd>{!toy||canViewFullWorkspace(actor)?<Link href={inventoryUrl({...route,txLocation:site})+"#inventory-history"}
+              aria-label={`View transactions at ${locationLabel(site)}`} aria-current={q.txLocation===site?"true":undefined}>{stock}</Link>:stock}</dd>
+          </div>;
+        })}
+      </dl>:toy&&<p>No stock at any location.</p>}
+      {!!product.issues?.length&&<section aria-label="Service issues">
+        <h3>Service Issues</h3>
+        <ul>{product.issues.map(issue=><li key={issue}>{issue}</li>)}</ul>
+      </section>}
+      {(editable||canPrice||canSell||canMove||canMoveComponent||original?.href)&&
+        <nav className="inventory-actions token-quick-actions inventory-print-hide" aria-label="Product quick actions">
+          {editable&&<Link href={inventoryUrl({...route,txLocation:q.txLocation,edit:"details"})+"#edit-product"}>Edit Details</Link>}
+          {canPrice&&<Link href={link("/admin/prices",{q:product.id,edit:productPriceKey(product.id)})+"#edit-price"}>Update Price</Link>}
+          {canSell&&<Link href={`/admin/sales/new?${params}`}>New Sale</Link>}
+          {canMoveComponent&&<Link href={link("/admin/components",{view:"new",part:product.id})}>Component Movement</Link>}
+          {canMove&&<Link href={`/admin/transfers/new?purpose=Stock+Move&${params}`}>Stock Move</Link>}
+          {original?.href&&<Link href={original.href}>View Original Transaction</Link>}
+        </nav>}
       <OverviewSaleActions events={events}/>
     </ProductOverview>
-    <StockTransactionTimeline q={{...q,...route}} events={filterEvents(events,{txLocation:q.txLocation})}/>
+    {q.updated==="1"&&<p role="status">Product details saved.</p>}
+    {editable&&q.edit==="details"&&<ProductDetailsEditor id={product.id} issues={product.issues??[]} cancelHref={detailHref}
+      fields={Object.fromEntries(quantityFields[product.category as "CPU"|"Monitor"|"RAM"|"SSD"].map(label=>[label,product.specifications[label]??""]))}/>}
+    {canViewFullWorkspace(actor)&&<StockTransactionTimeline q={{...q,...route}} events={filterEvents(events,{txLocation:q.txLocation})}/>}
   </>;
 }
 

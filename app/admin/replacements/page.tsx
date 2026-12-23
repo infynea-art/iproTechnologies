@@ -1,3 +1,5 @@
+import { canViewFullWorkspace } from "@/lib/workspace-policy.mjs";
+import { EmployeeModule } from "@/app/admin/employee-module";
 import { paymentDisplayLookup,recordPayments } from "@/lib/record-payments";
 import { RecordPaymentList } from "@/app/admin/record-payment-list";
 import { recordDetails } from "@/lib/record-display";
@@ -6,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import Link from "next/link";
 import Form from "next/form";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { importedReplacementSources, searchImportedLaptopSales } from "@/lib/customer-details";
 import { displayDate } from "@/lib/date-format";
 import { dateToday } from "@/lib/service-workflow";
@@ -31,7 +33,7 @@ export default function ReplacementPage({searchParams}:PageProps<"/admin/replace
 async function ReplacementContent({searchParams}:Pick<PageProps<"/admin/replacements">,"searchParams">) {
   const owner = await readAdminSession();
   if (!owner) redirect("/admin/login");
-  if (owner.role !== "Owner / Super Admin") notFound();
+  if(!canViewFullWorkspace(owner))return <EmployeeModule actor={owner} module="Returns & Replacements" path="/admin/replacements" query={await searchParams}/>;
   const query = await searchParams;
   const mode = query.mode === "refund" ? "refund" : "exchange";
   const input = query.q ?? query.customer ?? query.model;

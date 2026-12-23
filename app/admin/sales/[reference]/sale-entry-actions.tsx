@@ -1,4 +1,7 @@
 "use client";
+import { AmountInput } from "@/app/components/amount-input";
+
+import { ReceivingAccountOptions } from "../receiving-account-options";
 
 import { DateInput } from "@/app/components/date-input";
 import { ConfirmForm } from "@/app/admin/confirm-form";
@@ -6,14 +9,16 @@ import { useActionState, useState } from "react";
 import { editPayment, removePayment, removeRefund } from "./actions";
 import { ReasonSelect } from "./reason-select";
 
-type Account = { id: number; name: string; method: string };
+type Account = { id: number; name: string; method: string; requiresRemarks?:boolean };
 type Payment = { line: number; account_id: number; account: string; received_on: string; amount: number; remarks: string };
 
-export function EditSalePayment({ id, version, payment, accounts, today, expectedDate, outstandingReason }: {
-  id: number; version: number; payment: Payment; accounts: Account[]; today: string; expectedDate: string; outstandingReason: string;
+export function EditSalePayment({ id, version, payment, accounts, recentAccounts, saleDate, expectedDate, outstandingReason }: {
+  id: number; version: number; payment: Payment; accounts: Account[]; recentAccounts:number[]; saleDate: string; expectedDate: string; outstandingReason: string;
 }) {
   const [result, save, pending] = useActionState(editPayment,{});
   const [paymentDate, setPaymentDate] = useState(expectedDate);
+  const [accountId,setAccountId]=useState(payment.account_id);
+  const requiresRemarks=accounts.some(account=>account.id===accountId&&account.requiresRemarks);
   return <details className="admin-sale-item">
     <summary>Edit payment {payment.line}</summary>
     <ConfirmForm action={save} className="admin-sale-entry-edit" confirmation="save this payment correction">
@@ -21,15 +26,15 @@ export function EditSalePayment({ id, version, payment, accounts, today, expecte
       <input type="hidden" name="line" value={payment.line} />
       <input type="hidden" name="version" value={version} />
       <div className="admin-stock-fields">
-        <label className="admin-field">Receiving account<select name="account" defaultValue={payment.account_id}>
+        <label className="admin-field">Receiving account<select name="account" defaultValue={payment.account_id} onChange={event=>setAccountId(Number(event.target.value))}>
           {!accounts.some((account) => account.id === payment.account_id) && <option value={payment.account_id}>{payment.account}</option>}
-          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.method}</option>)}
+          <ReceivingAccountOptions accounts={accounts} recent={recentAccounts} showMethod/>
         </select></label>
-        <label className="admin-field">Amount (INR)<input name="amount" inputMode="decimal" defaultValue={(payment.amount/100).toFixed(2)} required /></label>
+        <label className="admin-field">Amount (INR)<AmountInput name="amount" defaultValue={(payment.amount/100).toFixed(2)} required /></label>
         <DateInput className="admin-field" label="Payment date" name="date" defaultValue={payment.received_on} required />
-        <label className="admin-field">Payment remarks<input name="remarks" defaultValue={payment.remarks} maxLength={500} /></label>
+        <label className="admin-field">Payment remarks<input name="remarks" required={requiresRemarks} placeholder={requiresRemarks?"Enter account name":undefined} defaultValue={payment.remarks} maxLength={500} /></label>
         <DateInput className="admin-field" label="Payment date for remaining balance" name="expectedDate" value={paymentDate} onDateChange={setPaymentDate} />
-        {paymentDate && paymentDate !== today && <label className="admin-field">Delay reason<input name="outstandingReason" defaultValue={outstandingReason} maxLength={500}/></label>}
+        {paymentDate && paymentDate !== saleDate && <label className="admin-field">Delay reason<input name="outstandingReason" defaultValue={outstandingReason} maxLength={500}/></label>}
       </div>
       <ReasonSelect action="paymentEdit" />
       {result.error && <p role="alert">{result.error}</p>}

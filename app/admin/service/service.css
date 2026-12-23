@@ -35,6 +35,8 @@
 .service-queue-status small { margin-top: .2rem; }
 .service-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .7rem; }
 .service-grid .service-wide { grid-column: 1 / -1; }
+.service-qc-specs { grid-template-columns: repeat(4,minmax(0,1fr)); align-items: end; }
+.service-qc-specs > .admin-field:has(input[name="serial"]) { grid-column: 1 / -1; }
 .service-filter { align-items: end; }
 .service-table { margin-top: 1rem; }
 .service-table .service-work-cell { max-width: 22rem; white-space: normal; overflow-wrap: anywhere; }
@@ -79,6 +81,7 @@
 .service-record-menu { display: grid; gap: .75rem; margin-bottom: .75rem; }
 
 @media screen and (max-width: 44rem) {
+  .service-qc-specs { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .service-workspace {
     min-width: 0;
   }

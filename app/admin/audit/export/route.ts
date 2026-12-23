@@ -6,7 +6,23 @@ import { inventorySpreadsheet } from "@/lib/inventory-spreadsheet";
 
 type AuditReport=NonNullable<ReturnType<typeof readPhysicalAudit>>;
 const join=(values:string[])=>values.filter(Boolean).join(" · ");
-const checklistHead=["Token","Serial Number","Brand","Series","Model","Processor","RAM","SSD","Graphics","Condition","Inventory Status","Audit Status","Remarks","Checked By","Checked At"];
+const checklistHead=["Token Number","Brand","Model","Processor","RAM","SSD","RAM Upgradable","Touch","Condition","Issues","Audit Status","Checked By"];
+const collator=new Intl.Collator("en-IN",{numeric:true,sensitivity:"base"});
+const compare=(a:string,b:string)=>Number(!a)-Number(!b)||collator.compare(a,b);
+
+function checklist(checks:AuditReport["checks"]) {
+  return [...checks].sort((a,b)=>compare(a.laptop.condition,b.laptop.condition)||compare(a.laptop.brand,b.laptop.brand)||
+    compare(a.laptop.model,b.laptop.model)||collator.compare(a.token,b.token))
+    .map(({laptop,status,issues,reviewer_name})=>{
+      const model=laptop.series&&!laptop.model.toLowerCase().startsWith(laptop.series.toLowerCase()+" ")
+        ?[laptop.series,laptop.model].filter(Boolean).join(" "):laptop.model;
+      return {
+        background:status==="Yes"?"#e3f5e9":status==="No"?"#fce7e8":undefined,
+        cells:[laptop.token,laptop.brand,model,laptop.processor,laptop.ram,laptop.ssd,laptop.ramUpgradable??"",laptop.touch??"",
+          laptop.condition,issues.join("\n"),status||"Pending",reviewer_name??""],
+      };
+    });
+}
 const correctionHead=["Token","Field","Previous","Updated","Reason","Recorded By","Recorded At"];
 
 function pdf(report:AuditReport,summary:string) {
@@ -57,14 +73,7 @@ function pdf(report:AuditReport,summary:string) {
     doc.y=y+13;
   }
 
-  table(["Token / Serial","Laptop / Configuration","Condition / Inventory Status","Audit Status","Remarks / Checked By"],[115,235,115,70,242],
-    checks.map(({laptop,status,remarks,reviewer_name,checked_at})=>({
-      background:status==="Yes"?"#e3f5e9":status==="No"?"#fce7e8":undefined,
-      cells:[[laptop.token,laptop.serial].filter(Boolean).join("\n"),
-        [join([laptop.brand,laptop.series,laptop.model]),join([laptop.processor,laptop.ram,laptop.ssd,laptop.graphics])].join("\n"),
-        [laptop.condition,laptop.inventoryStatus].filter(Boolean).join("\n"),status||"Pending",
-        [remarks,join([reviewer_name??"",checked_at?displayTimestamp(checked_at*1000):""])].filter(Boolean).join("\n")],
-    })));
+  table(checklistHead,[42,47,91,72,45,39,57,39,55,168,57,65],checklist(checks));
   if(changes.length) {
     if(doc.y>doc.page.height-85)doc.addPage();
     doc.font("Helvetica-Bold").fillColor("#172f50").fontSize(13).text("Corrections Made During Audit").moveDown(.35);
@@ -92,15 +101,13 @@ export async function GET(request:Request) {
     ["Audit date",displayDate(audit.date),"Location",audit.location,"Started by",audit.author,"Status",audit.closed_at?"Completed":"In progress"],
     [summary],["Checklist captured",displayTimestamp(audit.created_at*1000)],
     checklistHead,
-    ...checks.map(({laptop,status,remarks,reviewer_name,checked_at})=>[laptop.token,laptop.serial,laptop.brand,laptop.series,
-      laptop.model,laptop.processor,laptop.ram,laptop.ssd,laptop.graphics,laptop.condition,laptop.inventoryStatus,
-      status||"Pending",remarks,reviewer_name??"",checked_at?displayTimestamp(checked_at*1000):""]),
+    ...checklist(checks).map(row=>row.cells),
     ...(changes.length?[[],["Corrections Made During Audit"],correctionHead,...changes.flatMap((change)=>
       Object.entries(change.after).map(([field,updated])=>[change.token,field,change.before[field]||"",updated||"",
         change.reason,change.actor,displayTimestamp(change.changed_at*1000)]))]:[]),
   ];
   const bytes=format==="pdf"?await pdf(report,summary):inventorySpreadsheet(rows,{
-    name:"Physical Audit",header:5,lastDataRow:checks.length+5,widths:[20,19,16,19,26,25,16,16,20,16,18,15,46,20,23],
+    name:"Physical Audit",header:5,lastDataRow:checks.length+5,widths:[15,14,27,23,15,13,18,12,15,52,15,21],wrapColumns:[9],
   });
   return new Response(new Uint8Array(bytes),{headers:{
     "Content-Type":format==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

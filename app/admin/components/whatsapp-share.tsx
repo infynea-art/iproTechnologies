@@ -1,17 +1,22 @@
-import { displayDate, operationDate } from "@/lib/date-format";
+import { displayDate } from "@/lib/date-format";
+import { locationLabel } from "@/lib/service-workflow";
+import { formatSharedAmounts } from "@/lib/amount-format";
 
-type ShareField = readonly [label:string,value:string|number|null|undefined];
-
-export function operationMessage(title:string,date:string|undefined,fields:ShareField[]) {
-  const lines = fields.flatMap(([label,value]) => {
-    const text = String(value ?? "").trim();
-    return text ? [`${label}: ${text}`] : [];
-  });
-  return [title,`Date: ${displayDate(operationDate(date))}`,...lines].filter(Boolean).join("\n");
+export function WhatsAppShare({message,label="Share to WhatsApp"}:{message:string;label?:string}) {
+  return <a href={`https://wa.me/?text=${encodeURIComponent(formatSharedAmounts(message))}`} target="_blank" rel="noopener noreferrer">
+    {label}
+  </a>;
 }
 
-export function WhatsAppShare({message}:{message:string}) {
-  return <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">
-    Share to WhatsApp
-  </a>;
+export function CustomerReturnShare({token,date,model,location,condition,reason,customer,phone,saleDate,originalToken}:{
+  token:string;date:string;model?:string;location:string;condition:string;reason:string;
+  customer?:string;phone?:string;saleDate?:string;originalToken?:string;
+}) {
+  const message=[
+    "Customer Return",customer&&`Customer name: ${customer}`,phone&&`Contact number: ${phone}`,
+    saleDate&&`Original sale date: ${displayDate(saleDate)}`,originalToken&&`Original sale token: ${originalToken}`,
+    model&&`Model: ${model}`,date&&`Return received: ${displayDate(date)}`,
+    `Returned token: ${token}`,location&&`Location: ${locationLabel(location)}`,condition&&`Condition: ${condition}`,reason,
+  ].filter(Boolean).join("\n");
+  return <WhatsAppShare message={message} label="Share return to WhatsApp"/>;
 }

@@ -42,3 +42,7 @@ SQLite stores the storefront catalogue, stock availability, uploaded media and
 customer enquiries at `.data/inventory.sqlite` by default. Set
 `IPRO_INVENTORY_DB` if you use a different path. For hosting, use a private,
 persistent volume and SQLite-aware backups.
+
+### B2B contact management
+
+Manage contacts in the Karnataka, Tamil Nadu, and Kerala district tables. State Excel exports contain a dashboard and separate district worksheets. Use Select Contacts to copy or export mobile numbers for recipients who have agreed to promotional updates.

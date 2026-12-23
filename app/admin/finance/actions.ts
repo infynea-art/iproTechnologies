@@ -21,6 +21,7 @@ export async function postFinanceEntry(form:FormData) {
     saved=!saveLedgerChange(owner,Number(form.get("account")),form);
   }
   revalidatePath("/admin");
+  revalidatePath("/admin/transactions");
   revalidatePath("/admin/finance");
   revalidatePath("/admin/reports");
   revalidatePath("/admin/administration/payments");

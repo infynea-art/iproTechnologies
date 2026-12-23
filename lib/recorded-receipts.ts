@@ -53,7 +53,7 @@ export function recordedReceipts() {
     if (!entries.length) return [];
     const first = details[0] ?? activity[0];
     const lines = entries.map(({detail,match},index) => {
-      const fields = detail?.fields ?? {};
+      const fields = detail?.fields ?? match?.fields ?? {};
       const movement = match?.fields ?? {};
       const category = movement.Category || fields.Category || "";
       const laptop = /^laptop$/i.test(category) || Boolean(movement["Token NO."] && !movement["Product ID"]);
@@ -68,6 +68,7 @@ export function recordedReceipts() {
         author:movement["Updated By"] || fields["Created By"] || "", remarks:recordRemarks(movement.Remarks || fields.Remarks),
         sources:receiptSourceNotes({from:movement["From Location"] || fields["From Location"],supplier:fields.Supplier,
           remarks:[movement.Remarks,fields.Remarks].filter(Boolean).join(" | ")}),
+        detailEdit:detail && {batch:detail.batch,sheet:detail.sheet,row:detail.row},
         edit:match && {batch:match.batch,sheet:match.sheet,row:match.row}};
     });
     return [{

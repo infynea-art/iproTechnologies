@@ -1,3 +1,4 @@
+import { AmountInput } from "@/app/components/amount-input";
 import { DataChecks } from "./data-checks/section";
 import { openingPreview } from "@/lib/workspace-openings";
 import { salePaymentAccounts } from "@/lib/workspace-sales.mjs";
@@ -12,11 +13,15 @@ import { readAdminSession } from "@/app/admin/session";
 import { displayTimestamp } from "@/lib/date-format";
 import { workspaceLoginActivity } from "@/lib/admin-workspace.mjs";
 import { adminSettings,approvalKinds,hasWorkspacePermission,locationCapabilities,locationSettings,masterGroups,masterRows,
-  permissionActions,permissionKey,permissionModules,rolePolicy,sensitivePermissions } from "@/lib/workspace-policy.mjs";
+  canViewWorkspaceService,employeePolicy,permissionActions,permissionKey,permissionModules,rolePolicy,sensitivePermissions } from "@/lib/workspace-policy.mjs";
 import { approvalRequests,approvalRules,backups,canManageEmployee,employees,qcChecks,roles,settingsDefaults,settingsFields } from "@/lib/workspace-administration";
 import { adminAuditRows } from "@/lib/workspace-admin-read";
 import { AccountDialog } from "./payments/account-controls";
 import { configureAuthenticator,importAccountOpenings,saveAdministration,stageAdministrationWorkbook } from "./actions";
+import { employeeSubmenus } from "@/lib/employee-navigation";
+import { paymentAccountScope } from "@/lib/workspace-policy.mjs";
+import { submenuGroups } from "../workspace-menu";
+import { AccessPicker } from "./access-picker";
 import "./administration.css";
 import "./payments/accounts.css";
 
@@ -24,7 +29,6 @@ const path="/admin/administration";
 const url=(section:string)=>path+"?section="+encodeURIComponent(section);
 const categories=[
   ["employees","Employees","Team accounts, location access and login activity","users"],
-  ["roles","Roles & Permissions","Role definitions and access rules","warranty"],
   ["locations","Locations","Stores, warehouse and outside service providers","pin"],
   ["master","Master Data","Product specifications and business options","box"],
   ["payments","Payment Accounts","Receiving accounts and individual ledgers","wallet"],
@@ -71,6 +75,7 @@ async function AdministrationContent({searchParams}:PageProps<"/admin/administra
   if(!hasWorkspacePermission(actor,"Administration","View"))notFound();
   const owner=actor.role==="Owner / Super Admin";
   const query=await searchParams;
+  if(query.section==="roles")redirect(url("employees"));
   if(query.section==="reconciliation")redirect(url("data-checks"));
   const section=typeof query.section==="string"?query.section:"";
   const visible=categories.filter(([id])=>owner||id==="employees");
@@ -85,11 +90,10 @@ async function AdministrationContent({searchParams}:PageProps<"/admin/administra
     </header>
     {query.result==="saved"&&<p role="status">Changes saved.</p>}
     {query.result==="invalid"&&section!=="data-checks"&&<p role="alert">Check the submitted details, unique names, and account permissions.</p>}
-    {!selected&&<div className="administration-grid">{visible.map(([id,label,description,icon])=><Link href={id==="payments"?path+"/payments":url(id)} key={id}>
+    {!selected&&<div className="administration-grid"><Link href="/admin/b2b#employee-report"><StoreIcon name="users"/><strong>B2B Management</strong><span>State assignments and territory coverage.</span></Link>{visible.map(([id,label,description,icon])=><Link href={id==="payments"?path+"/payments":url(id)} key={id}>
       <StoreIcon name={icon}/><strong>{label}</strong><span>{description}</span>
     </Link>)}</div>}
     {section==="employees"&&<Employees actor={actor}/>}
-    {section==="roles"&&<Roles/>}
     {section==="locations"&&<Locations/>}
     {section==="master"&&<Master group={typeof query.group==="string"?query.group:""}/>}
     {(section==="business"||section==="policies"||section==="numbering")&&<Settings section={section} business={actor.business}/>}
@@ -131,13 +135,18 @@ function Employees({actor}:{actor:NonNullable<Awaited<ReturnType<typeof readAdmi
       {actor.role==="Owner / Super Admin"&&<Link href={path+"/download?type=employees"}>Export</Link>}
       {hasWorkspacePermission(actor,"Administration","Create")&&<AccountDialog label="Add Employee">{form()}</AccountDialog>}
     </div></div>
-    <Grid columns={["Employee ID","Name","Contact Number","Email","Role","Assigned Location","Account Status","Last Login","Actions"]}
+    <Grid columns={["Employee ID","Name","Contact Number","Email","Role","Assigned Location","Workspace Access","Account Status","Last Login","Actions"]}
       keys={directory.map(({id})=>String(id))} rows={directory.map((row)=>[
         row.id,row.name,row.mobile,row.email,row.role,row.locations.map((id)=>locations.find((site)=>site.id===id)?.name||id).join(" · "),
-        row.enabled?"Active":"Inactive",dateTime(row.last_login),
-        <details key="actions" className="administration-menu"><summary aria-label={`Employee actions for ${row.name}`}>⋯</summary><div>
+        row.role_id==="owner"?"Full access":employeePolicy(row.id)?"Employee permissions":"Role defaults",row.enabled?"Active":"Inactive",dateTime(row.last_login),
+        <AccountDialog key="actions" label={`Actions for ${row.name}`} dialogClassName="employee-actions-dialog"><div className="employee-actions-grid">
           <AccountDialog label="View Activity"><EmployeeActivity id={row.id}/></AccountDialog>
-          {canManageEmployee(actor,row.role_id)&&<>
+          {actor.role==="Owner / Super Admin"&&row.role_id!=="owner"&&<>
+            <AccountDialog label="Configure Access"><EmployeeAccess row={row}/></AccountDialog>
+            <AccountDialog label="Submenu Access"><EmployeeSubmenuAccess row={row}/></AccountDialog>
+            <AccountDialog label="Payment Account Access"><EmployeeLedgerAccess id={row.id}/></AccountDialog>
+          </>}
+          {canManageEmployee(actor,row.role_id,row.id)&&<>
             <AccountDialog label="Edit Employee">{form(row)}</AccountDialog>
             <AccountDialog label="Reset Password"><AdminForm section="employees" id={row.id} operation="password" label="Reset and Revoke Sessions">
               <label className="admin-field">New Password<input name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" required/></label>
@@ -153,7 +162,7 @@ function Employees({actor}:{actor:NonNullable<Awaited<ReturnType<typeof readAdmi
               </AdminForm></AccountDialog>
             </>}
           </>}
-        </div></details>,
+        </div></AccountDialog>,
       ])}/>
   </section>;
 }
@@ -163,35 +172,54 @@ function EmployeeActivity({id}:{id:number}) {
   return activity.length?<ul>{activity.map((item)=><li key={item.id}>{dateTime(item.occurred_at)} · {actionName(item.action)}</li>)}</ul>:<p>No login activity recorded.</p>;
 }
 
-function Roles() {
-  const all=roles();
-  const form=(row?:typeof all[number])=>{
-    const saved=row?rolePolicy(row.id):undefined;
-    const allows=(module:string,action:string)=>saved?saved.includes(permissionKey(module,action)):row?hasWorkspacePermission({role:row.name,roleId:row.id},module,action):false;
-    return <AdminForm section="roles" id={row?.id} label={row?"Save Permissions":"Create Role"}>
-      <label className="admin-field">Role Name<input name="name" defaultValue={row?.name} required maxLength={80} readOnly={Boolean(row&&!row.id.includes("-")&&row.id!=="store-manager")}/></label>
-      <p>Administration and Service &amp; QC use the configured rules. Other module rules are stored while their existing access controls remain in effect.</p>
-      <div className="administration-permissions">
-        {permissionModules.map((module)=><fieldset key={module} className="administration-fieldset"><legend>{module}</legend>
-          {permissionActions.map((action)=><label className="admin-check" key={action}>
-            <input type="checkbox" name="permission" value={permissionKey(module,action)} defaultChecked={allows(module,action)}/>{action}
-          </label>)}
-        </fieldset>)}
-        <fieldset className="administration-fieldset"><legend>Sensitive Permissions</legend>
-          {sensitivePermissions.map((permission)=><label className="admin-check" key={permission}>
-            <input type="checkbox" name="permission" value={permissionKey("Sensitive",permission)} defaultChecked={allows("Sensitive",permission)}/>{permission}
-          </label>)}
-        </fieldset>
-      </div>
-    </AdminForm>;
-  };
-  return <section className="admin-card">
-    <div className="administration-section-heading"><h2>Workspace Roles</h2><AccountDialog label="Add Role">{form()}</AccountDialog></div>
-    <Grid columns={["Role","Access","Actions"]} keys={all.map(({id})=>id)} rows={all.map((row)=>[
-      row.name,row.id==="owner"?"Full access":rolePolicy(row.id)?"Configured":"Workspace defaults",
-      row.id==="owner"?"Protected":<AccountDialog label="Configure Role">{form(row)}</AccountDialog>,
-    ])}/>
-  </section>;
+function EmployeeSubmenuAccess({row}:{row:ReturnType<typeof employees>[number]}) {
+  const configured=employeeSubmenus(row);
+  const initial=configured??submenuGroups.flatMap(group=>group.options.map(({key})=>key));
+  return <>
+    <p>Choose which pages this employee can open within their assigned modules.</p>
+    <AdminForm section="employees" operation="submenus" id={row.id} label="Save Submenu Access">
+      <input type="hidden" name="submenuMode" value="custom"/>
+      <AccessPicker key={JSON.stringify(initial)} groups={submenuGroups} initial={initial} inputName="submenu" selectionLabel="Submenus"/>
+    </AdminForm>
+    {configured&&<AdminForm section="employees" operation="submenus" id={row.id} label="Use Module Defaults">
+      <input type="hidden" name="submenuMode" value="defaults"/>
+    </AdminForm>}
+  </>;
+}
+
+function EmployeeLedgerAccess({id}:{id:number}) {
+  const accounts=salePaymentAccounts();
+  const initial=accounts.filter(account=>paymentAccountScope(account.id).ledgerEmployees.includes(id)).map(account=>String(account.id));
+  const groups=[{label:"Active Payment Accounts",options:accounts.map(account=>({key:String(account.id),label:account.name}))}];
+  return <AdminForm section="employees" operation="ledger-access" id={id} label="Save Payment Account Access">
+    <p>Employees can view assigned account ledgers for their assigned locations.</p>
+    {accounts.length?<AccessPicker key={JSON.stringify(initial)} groups={groups} initial={initial} inputName="account" selectionLabel="Accounts"/>:
+      <p>No active payment accounts.</p>}
+  </AdminForm>;
+}
+
+function EmployeeAccess({row}:{row:ReturnType<typeof employees>[number]}) {
+  const assigned=employeePolicy(row.id);
+  const employee={id:row.id,role:row.role,roleId:row.role_id};
+  const legacyService=!assigned&&!rolePolicy(row.role_id)&&canViewWorkspaceService(employee);
+  const allows=(module:string,action:string)=>hasWorkspacePermission(employee,module,action)||
+    legacyService&&module==="Sensitive"&&["Customer Information","Finance & Account Balances"].includes(action);
+  const groups=[
+    ...permissionModules.map(module=>({label:module,sensitive:false,options:permissionActions.map(action=>({key:permissionKey(module,action),label:action}))})),
+    {label:"Sensitive Permissions",sensitive:true,options:sensitivePermissions.map(action=>({key:permissionKey("Sensitive",action),label:action}))},
+  ];
+  const initial=groups.flatMap(group=>group.options.filter(({label})=>allows(group.sensitive?"Sensitive":group.label,label)).map(({key})=>key));
+  return <div>
+    <h3>{row.name}</h3>
+    <p>Use View to show a module, Create to open its entry form, and Confirm to post transactions. Assigned locations and sensitive permissions control which records and fields the employee can open.</p>
+    <AdminForm section="employees" operation="access" id={row.id} label="Save Employee Access">
+      <input type="hidden" name="accessMode" value="employee"/>
+      <AccessPicker key={initial.join("|")} groups={groups} initial={initial}/>
+    </AdminForm>
+    {assigned&&<AdminForm section="employees" operation="access" id={row.id} label="Use Role Defaults">
+      <input type="hidden" name="accessMode" value="defaults"/>
+    </AdminForm>}
+  </div>;
 }
 
 function Locations() {
@@ -297,7 +325,7 @@ function Approvals() {
     <label className="admin-field">Role<select name="role" defaultValue={rule?.role_id??"*"}><option value="*">All roles</option>
       {assignedRoles.map((role)=><option key={role.id} value={role.id}>{role.name}</option>)}
     </select></label>
-    <label className="admin-field">Threshold (INR)<input name="threshold" type="number" min="0" step=".01" defaultValue={(rule?.threshold??0)/100} required/></label>
+    <label className="admin-field">Threshold (INR)<AmountInput name="threshold" min="0" defaultValue={(rule?.threshold??0)/100} required/></label>
     <p>Use a zero threshold for stock or component actions without a monetary amount.</p>
     <label className="admin-check"><input type="checkbox" name="enabled" defaultChecked={rule?Boolean(rule.enabled):true}/>Require approval</label>
   </AdminForm>;

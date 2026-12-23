@@ -1,10 +1,11 @@
-import { activityLocation,activityTitle } from "../record-display";
+import { monitorSpecifications } from "../monitor-specifications.mjs";
+import { activityLocation,activityTitle,transportMethodLabel } from "../record-display";
 import { documentReferences } from "../workspace-policy.mjs";
 import { staffDb } from "../staff-db.mjs";
-import { replacementHistory,salePaymentAccounts,saleTableExists } from "../workspace-sales.mjs";
-import { stockTransferReferences,transferPurposeLabel } from "../stock-transfers.mjs";
+import { saleSalespersonSql, replacementHistory,salePaymentAccounts,saleTableExists } from "../workspace-sales.mjs";
+import { transferPurposeLabel } from "../stock-transfers.mjs";
 import { quantityProducts,stockReceiptHistory } from "../quantity-receipts.mjs";
-import { stockReceiptNumbers } from "../stock-receipt-references.mjs";
+import { stockInReferences,stockOperationReferences } from "../operation-references";
 import { inventoryEvents,inventoryUnits,inventoryUrl } from "../workspace-inventory";
 import { listServiceJobs,effectiveEvents,serviceTotals,serviceIssues,paise } from "../workspace-service";
 import { dateToday,type Job,type ServiceEvent } from "../service-workflow";
@@ -24,13 +25,14 @@ type Sale={id:number;sold_on:string;location:string;total:number;received:number
 
 export function saleRows(filter:string):ReportRow[] {
   if(!saleTableExists("workspace_sales"))return filter==="upgrades"?[]:historicalSales();
-  const sales=rows<Sale>(`SELECT s.*,u.name AS employee FROM workspace_sales s JOIN workspace_users u ON u.id=s.seller_id
+  const sales=rows<Sale>(`SELECT s.*,${saleSalespersonSql()} AS employee FROM workspace_sales s JOIN workspace_users u ON u.id=s.seller_id
     WHERE NOT EXISTS(SELECT 1 FROM workspace_sale_voids v WHERE v.sale_id=s.id)`);
   const lines=new Map<number,SaleLine[]>();
   const units=new Map(inventoryUnits().map((unit)=>[unit.token,unit]));
   for(const line of rows<SaleLine>("SELECT * FROM workspace_sale_lines ORDER BY sale_id,line")) {
     const list=lines.get(line.sale_id)??[];list.push(line);lines.set(line.sale_id,list);
   }
+  const monitors=new Map(quantityProducts().filter(product=>product.category==="Monitor").map(product=>[product.id,product.specifications]));
   const finance=financeEntries().filter((row)=>row.key.startsWith("sale-"));
   const paymentsBySale=new Map<number,typeof finance>();
   for(const payment of finance) {
@@ -60,13 +62,18 @@ export function saleRows(filter:string):ReportRow[] {
       weight+=line.quantity*line.unit_price;
       const share=(value:number)=>totalLine?Math.round(value*weight/totalLine)-Math.round(value*weightBefore/totalLine):0;
       const unit=units.get(line.stock_id);
+      const monitor=line.category==="Monitor"?monitorSpecifications({
+        ...monitors.get(line.stock_id),
+        Brand:snapshot.brand||monitors.get(line.stock_id)?.Brand||"",
+        Model:snapshot.model||monitors.get(line.stock_id)?.Model||"",
+      },snapshot.name??"",line.stock_id):undefined;
       const installedOn=snapshot.installedOn||(replacements.has(sale.id)?list.find(({category})=>category==="Laptop")?.stock_id:undefined);
       if(filter==="upgrades"&&(!["RAM","SSD"].includes(line.category)||!installedOn))return [];
       return [{
         key:sale.id+"-"+line.line,href:`/admin/sales/${sale.id}`,date:sale.sold_on,reference:`SALE-${sale.id}`,
         location:sale.location,employee:sale.employee,customer:customer.name,customerReference:customer.reference,
-        token:line.stock_id,brand:snapshot.brand||unit?.brand,model:snapshot.model||unit?.model||snapshot.name,
-        configuration:snapshot.configuration,category:line.category,quantity:line.quantity,installedToken:line.category!=="Laptop"?installedOn:undefined,
+        token:line.stock_id,brand:monitor?.Brand??(snapshot.brand||unit?.brand),model:monitor?.Model??(snapshot.model||unit?.model||snapshot.name),
+        configuration:line.category==="Monitor"?undefined:snapshot.configuration,category:line.category,quantity:line.quantity,installedToken:line.category!=="Laptop"?installedOn:undefined,
         total:share(sale.total),received:sale.request_id.startsWith("import-")?null:share(received),credit:share(credit),outstanding:share(sale.outstanding),
         paymentAccount,status:returned.has(sale.id)?"Returned sale":replacements.has(sale.id)?"Replacement sale":"Normal sale",
         links:{token:inventoryUrl(line.category==="Laptop"?{token:line.stock_id}:{product:line.stock_id}),
@@ -96,7 +103,7 @@ function historicalSales():ReportRow[] {
 
 export function transferRows(filter:string):ReportRow[] {
   if(!saleTableExists("workspace_transfers"))return [];
-  const refs=stockTransferReferences();
+  const refs=stockOperationReferences();
   const lines=rows<{id:number;line:number;date:string;kind:string;token:string;category:string;source:string;destination:string;purpose:string;
     status:string;dispatch:string;receivedBy:string|null;received:number;sent:number;snapshot:string}>(`
     SELECT t.id,i.line,t.departed_on AS date,i.kind,i.stock_id AS token,i.category,t.source,t.destination,t.purpose,t.status,t.dispatch,
@@ -112,10 +119,10 @@ export function transferRows(filter:string):ReportRow[] {
     if(["In Transit","Received"].includes(filter)&&line.status!==filter)return [];
     const snapshot=JSON.parse(line.snapshot) as {name?:string;fields?:Record<string,string>};
     const dispatch=parse(line.dispatch);
-    return [{key:line.id+"-"+line.line,href:`/admin/transfers/${line.id}`,date:line.date,reference:refs.get(line.id),
+    return [{key:line.id+"-"+line.line,href:`/admin/transfers/${line.id}`,date:line.date,reference:refs.get(`/admin/transfers/${line.id}`),
       token:line.token,model:snapshot.name||snapshot.fields?.Model,brand:snapshot.fields?.Brand,quantity:filter==="pending"?line.sent-line.received:line.sent,
       fromLocation:line.source,toLocation:line.destination,status:line.status,category:line.category,
-      type:transferPurposeLabel(line.purpose,line.source,line.destination),method:[dispatch.sentThrough,dispatch.carrier].filter(Boolean).join(" · "),
+      type:transferPurposeLabel(line.purpose,line.source,line.destination),method:[transportMethodLabel(dispatch.sentThrough),dispatch.carrier].filter(Boolean).join(" · "),
       employee:line.receivedBy,links:{token:inventoryUrl(line.kind==="laptop"?{token:line.token}:{product:line.token})}}];
   });
 }
@@ -239,7 +246,7 @@ export function returnRows(filter:string):ReportRow[] {
 }
 
 export function purchaseRows():ReportRow[] {
-  const numbers=stockReceiptNumbers();
+  const numbers=stockInReferences();
   const suppliers=new Map((saleTableExists("workspace_laptop_receipts")?rows<{id:string;supplier:string;cost_paise:number|null}>(
     "SELECT id,supplier,cost_paise FROM workspace_laptop_receipts"):[]).map((row)=>[row.id,row]));
   const payments=new Map((saleTableExists("workspace_purchase_payments")?rows<{receipt_id:string;amount:number}>(
@@ -247,7 +254,7 @@ export function purchaseRows():ReportRow[] {
   return (stockReceiptHistory(-1) as {id:string;date:string;location:string;model:string;brand?:string;quantity:number;author:string;category:string;product:string|null;first:number|null;last:number|null}[])
     .map((row)=>{
       const supplier=suppliers.get(row.id);
-      return {key:row.id,href:`/admin/stock/in/${row.id}`,date:row.date,reference:numbers.get(row.id),supplier:supplier?.supplier,
+      return {key:row.id,href:`/admin/stock/in/${row.id}`,date:row.date,reference:numbers.get(`/admin/stock/in/${row.id}`),supplier:supplier?.supplier,
         model:row.model,brand:row.brand,location:row.location,category:row.category,quantity:row.quantity,employee:row.author,
         token:row.product||(row.first!=null?(row.last!==row.first?`${row.first}–${row.last}`:String(row.first)):undefined),
         total:supplier?.cost_paise!=null?supplier.cost_paise*row.quantity:null,outgoing:payments.get(row.id)};

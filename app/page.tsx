@@ -2,7 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { availableQuantity, listInventory, topSellingListing } from "@/lib/inventory";
+import { topSellingListing } from "@/lib/inventory";
+import { storefrontCatalogue,storefrontCity } from "@/lib/storefront-catalogue";
 import { storeContact, stores } from "@/lib/store-contact";
 import { storefrontProduct, storefrontPromotion } from "@/lib/storefront-specs";
 import { LaptopScene } from "./laptop-showcase";
@@ -58,17 +59,19 @@ function ShopCategories({ placement }: { placement: "home" | "catalogue" }) {
   );
 }
 
-async function LiveCatalogue({ enquiryUrl, callUrl }: { enquiryUrl?: string; callUrl?: string }) {
+async function LiveCatalogue({ enquiryUrl, callUrl,searchParams }: { enquiryUrl?: string; callUrl?: string;searchParams:PageProps<"/">["searchParams"] }) {
   await connection();
-  const products = listInventory(true).map((listing) => storefrontProduct({ ...listing.product, qty: availableQuantity(listing) }));
+  const city=storefrontCity((await searchParams).store)??"Bangalore";
+  const listings=storefrontCatalogue(city);
+  const products=listings.map(({product})=>storefrontProduct(product));
   const laptops = products.filter(({ category, qty }) => category === "laptops" && qty > 0);
-  const topSeller = topSellingListing(laptops.map(({ id }) => id));
-  const price = (value: string) => Number(value.replace(/[^0-9.]/g, ""));
+  const topSeller = topSellingListing(listings.flatMap(({product,existingId})=>product.category==="laptops"&&existingId?[existingId]:[]));
+  const price = (value: string) => Number(value.split("/")[0].replace(/[^0-9.]/g, ""))||Infinity;
   const lowestPrice = laptops.reduce<(typeof laptops)[number] | undefined>((best, item) => {
     return !best || price(item.price) < price(best.price) ? item : best;
   }, undefined);
 
-  const bestSeller = laptops.find(({ id }) => id === topSeller);
+  const bestSeller = topSeller?laptops.find(({id})=>listings.some(row=>row.existingId===topSeller&&row.product.id===id)):undefined;
   const selected = new Map<string, (typeof laptops)[number]>();
   const brands = new Set<string>();
   const pinned = laptops.filter((product) => product.options?.website?.featured).sort((a, b) => (a.options?.website?.priority ?? 999) - (b.options?.website?.priority ?? 999));
@@ -101,6 +104,10 @@ async function LiveCatalogue({ enquiryUrl, callUrl }: { enquiryUrl?: string; cal
       <section className="catalogue section" id="catalogue" aria-labelledby="catalogue-title">
         <div className="content-width">
           <h2 id="catalogue-title">Find your next laptop.</h2>
+          <nav className="actions" aria-label="Store catalogue">
+            {stores.map(({city:name})=><Link key={name} className={`showroom-button showroom-button-${city===name?"light":"glass"}`}
+              aria-current={city===name?"page":undefined} href={`/?store=${name.toLowerCase()}#catalogue`}>{name}</Link>)}
+          </nav>
           <ShopCategories placement="catalogue" />
           <Catalog categories={categories} products={products} enquiryUrl={enquiryUrl} callUrl={callUrl} />
         </div>
@@ -109,7 +116,7 @@ async function LiveCatalogue({ enquiryUrl, callUrl }: { enquiryUrl?: string; cal
   );
 }
 
-export default function HomePage() {
+export default function HomePage({searchParams}:PageProps<"/">) {
   const { callUrl, enquiryUrl } = storeContact();
 
   return (
@@ -143,7 +150,7 @@ export default function HomePage() {
         </section>
 
         <Suspense fallback={<div className="showroom-loading" role="status"><span className="sr-only">Loading the catalogue</span></div>}>
-          <LiveCatalogue enquiryUrl={enquiryUrl} callUrl={callUrl} />
+          <LiveCatalogue searchParams={searchParams} enquiryUrl={enquiryUrl} callUrl={callUrl} />
         </Suspense>
       </main>
       <StoreFooter home />

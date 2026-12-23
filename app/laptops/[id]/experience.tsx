@@ -1,9 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
-import { availableQuantity, listInventory, topSellingListing, type Listing } from "@/lib/inventory";
+import { topSellingListing, type Listing } from "@/lib/inventory";
 import { laptopPurchase } from "@/lib/laptop-purchase";
 import { storeContact } from "@/lib/store-contact";
+import { storefrontCatalogue } from "@/lib/storefront-catalogue";
 import { storefrontPromotion } from "@/lib/storefront-specs";
 import type { Product } from "@/lib/products";
 import { StoreFooter } from "../../store-shell";
@@ -91,16 +92,16 @@ export async function LaptopExperience({ params, page }: { params: PageProps<"/l
   const compact = page === "details";
   const purchase = laptopPurchase(listing);
   const { callUrl, enquiryUrl } = storeContact();
-  const url = `/laptops/${encodeURIComponent(id)}`;
+  const url = `/laptops/${encodeURIComponent(product.id)}`;
   const { photos = [], video, bookingPolicy } = product.options ?? {};
   const condition = product.condition ?? detail(product, "condition");
   const series = detail(product, "series");
-  const candidates = listInventory(true).filter((item) => item.product.category === "laptops" && availableQuantity(item) > 0);
-  const price = (item: Product) => Number(item.price.replace(/[^0-9.]/g, ""));
+  const candidates = storefrontCatalogue(listing.city).filter(({product})=>product.category==="laptops");
+  const price = (item: Product) => Number(item.price.split("/")[0].replace(/[^0-9.]/g, ""))||Infinity;
   const lowest = candidates.reduce((minimum, { product: candidate }) => Math.min(minimum, price(candidate)), Infinity);
-  const topSeller = topSellingListing(candidates.map(({ product }) => product.id));
-  const promotion = storefrontPromotion(product, lowest) ?? (product.qty > 0 && purchase.basePrice === lowest ? "Lowest Price" : id === topSeller ? "Top Selling" : undefined);
-  const recommendations = candidates.filter(({ product: other }) => other.id !== id)
+  const topSeller = topSellingListing(candidates.flatMap(({existingId})=>existingId?[existingId]:[]));
+  const promotion = storefrontPromotion(product, lowest) ?? (product.qty > 0 && purchase.basePrice === lowest ? "Lowest Price" : topSeller && listing.existingId === topSeller ? "Top Selling" : undefined);
+  const recommendations = candidates.filter(({ product: other }) => other.id !== product.id)
     .sort((a, b) => Number(b.product.brand === product.brand) - Number(a.product.brand === product.brand) ||
       Math.abs(price(a.product) - purchase.basePrice) - Math.abs(price(b.product) - purchase.basePrice)).slice(0, compact ? 3 : 5);
   const assurances = product.details.filter(({ label, value }) => /^(warranty(?: terms)?|service (coverage|terms|support)|quality testing)$/i.test(label.trim()) && value.trim());

@@ -1,7 +1,8 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { getListing } from "@/lib/inventory";
+import { emptyBalances } from "@/lib/inventory";
+import { storefrontListing } from "@/lib/storefront-catalogue";
 import { laptopPurchase } from "@/lib/laptop-purchase";
 import { staffDb, transact } from "@/lib/staff-db.mjs";
 
@@ -29,7 +30,7 @@ export async function requestLaptop(id: string, _state: EnquiryState, form: Form
   }
 
   return transact(() => {
-    const listing = getListing(id);
+    const listing = storefrontListing(id);
     if (!listing?.published || listing.product.category !== "laptops") return { message: "This laptop listing is no longer available." };
     const purchase = laptopPurchase(listing);
     if (kind === "reservation" && purchase.bookingPolicy?.enabled === false) return { message: "Online reservation requests are disabled for this laptop. You can request a callback." };
@@ -41,17 +42,20 @@ export async function requestLaptop(id: string, _state: EnquiryState, form: Form
     if ((ram && !ramOption) || (ssd && !ssdOption)) return { message: "An upgrade is no longer available at this store. Refresh to see current options." };
     const configuration = JSON.stringify({ model: purchase.name, ram: ram || purchase.installedRam, ssd: ssd || purchase.installedSsd });
     const total = purchase.basePrice + (ramOption?.extraPrice ?? 0) + (ssdOption?.extraPrice ?? 0);
-    if (!Number.isFinite(total) || total <= 0) return { message: "Ask the store to confirm current pricing." };
+    if (!Number.isFinite(total) || kind==="reservation"&&purchase.basePrice<=0) return { message: "Ask the store to confirm current pricing." };
     const db = staffDb();
+    const recordId=listing.existingId??listing.product.id;
+    if(!listing.existingId)db.prepare("INSERT OR IGNORE INTO inventory(id,product,published,balances) VALUES (?,?,0,?)")
+      .run(recordId,JSON.stringify(listing.product),JSON.stringify(emptyBalances));
     const now = Date.now();
     const recent = db.prepare("SELECT reference FROM laptop_enquiries WHERE phone = ? AND product_id = ? AND kind = ? AND store = ? AND configuration = ? AND status = 'new' AND created_at >= ? LIMIT 1")
-      .get(phone, id, kind, store, configuration, now - 15 * 60_000);
+      .get(phone, recordId, kind, store, configuration, now - 15 * 60_000);
     if (recent) return { reference: String(recent.reference), message: "Your request is already with the store." };
     const { count } = db.prepare("SELECT count(*) AS count FROM laptop_enquiries WHERE phone = ? AND created_at >= ?").get(phone, now - 60 * 60_000) as { count: number };
     if (count >= 5) return { message: "You’ve reached the request limit. Please call or message the store for help." };
     const reference = `IPRO-${randomUUID().slice(0, 12).toUpperCase()}`;
     db.prepare("INSERT INTO laptop_enquiries (reference, product_id, created_at, customer, phone, email, kind, store, collection_date, configuration, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(reference, id, now, name, phone, email, kind, store, date, configuration, Math.round(total * 100));
+      .run(reference, recordId, now, name, phone, email, kind, store, date, configuration, Math.round(total * 100));
     return { reference, message: kind === "reservation" ? "Reservation request sent. The store will confirm stock and arrange payment with you." : "Callback requested. The store will contact you about this configuration." };
   });
 }

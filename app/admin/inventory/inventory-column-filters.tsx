@@ -26,13 +26,14 @@ function positionColumnMenu(menu: HTMLDialogElement, button: HTMLButtonElement) 
 }
 
 export function useColumnFilters(values: Record<string, string>[], sort: string | undefined,
-  onSort: (field: string, direction: string) => void) {
+  onSort: (field: string, direction: string) => void, {enabled=true,onApply}: {enabled?:boolean;onApply?:()=>void}={}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [excluded, setExcluded] = useState<Record<string, string[]>>({});
   const [draft, setDraft] = useState<Draft>();
   const [valueSearch,setValueSearch]=useState("");
   useEffect(() => {
+    if(!enabled)return;
     function reposition() {
       if (dialog.current?.open && trigger.current) positionColumnMenu(dialog.current, trigger.current);
     }
@@ -42,7 +43,7 @@ export function useColumnFilters(values: Record<string, string>[], sort: string 
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", reposition, true);
     };
-  }, []);
+  }, [enabled]);
   const active = Object.values(excluded).some((items) => items.length);
   const currentDirection = (field: string) => sort === field + "-asc" ? "asc" : sort === field + "-desc" ? "desc" : "";
   const options = draft ? [...new Set(values.map((row) => row[draft.column.field]))].sort(compare) : [];
@@ -80,6 +81,7 @@ export function useColumnFilters(values: Record<string, string>[], sort: string 
         event.preventDefault();
         setExcluded((previous) => ({ ...previous, [draft.column.field]: draft.excluded }));
         dialog.current?.close();
+        onApply?.();
         if (draft.direction && draft.direction !== currentDirection(draft.column.field)) onSort(draft.column.field, draft.direction);
       }}>
         <h2>{draft.column.label}</h2>

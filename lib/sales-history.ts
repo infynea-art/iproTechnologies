@@ -56,9 +56,21 @@ export function salesHistoryRows() {
       brands:[...new Set(sale.lines.map(line=>line.brand).filter(Boolean))],
       models:[...new Set(sale.lines.map(line=>line.model).filter(Boolean))]});
   }
-  return [...grouped.values()].sort((a,b) => Number(Boolean(a.date))-Number(Boolean(b.date)) || a.date.localeCompare(b.date) ||
-    a.reference.localeCompare(b.reference,"en",{numeric:true}) || a.href.localeCompare(b.href,"en",{numeric:true}))
-    .map((sale,index) => ({...sale,reference:operationNumber("Sale",index+1)})).reverse();
+  const postedId=(href:string)=>{
+    const sale=active.get(href);
+    return sale&&!sale.request.startsWith("import-")?Number(href.split("/").at(-1)):0;
+  };
+  const historical=[...grouped.values()].filter(sale=>!postedId(sale.href)).sort((a,b)=>
+    Number(Boolean(a.date))-Number(Boolean(b.date))||a.date.localeCompare(b.date)||
+    a.reference.localeCompare(b.reference,"en",{numeric:true})||a.href.localeCompare(b.href,"en",{numeric:true}));
+  const posted=[...active.keys()].filter(href=>postedId(href)).sort((a,b)=>postedId(a)-postedId(b));
+  return [
+    ...historical.map((sale,index)=>({...sale,reference:operationNumber("Sale",index+1)})),
+    ...posted.flatMap((href,index)=>{
+      const sale=grouped.get(href);
+      return sale?[{...sale,reference:operationNumber("Sale",historical.length+index+1)}]:[];
+    }),
+  ].reverse();
 }
 
 export function saleDisplayReference(href:string, history = salesHistoryRows()) {

@@ -19,7 +19,7 @@ export function ReversalForm({id,mode,version,refundNeeded,installedParts}: {
       <label className="admin-field">Refund reference<input name="refundReference" maxLength={150}/></label>
       <label className="admin-check"><input type="checkbox" name="refundsPaid" value="yes" required/> I confirm these refunds have been paid from the accounts shown.</label>
     </>}
-    {installedParts&&<label className="admin-check"><input type="checkbox" name="partsRemoved" value="yes" required/> Installed sale components were physically removed and returned to stock.</label>}
+    {installedParts&&<label className="admin-check"><input type="checkbox" name="partsRemoved" value="yes" required/> The devices were restored to their original RAM and SSD configurations, and newly installed parts were returned to stock.</label>}
     <label className="admin-field">Reason<textarea name="reason" maxLength={500} required/></label>
     {result.error && <p role="alert">{result.error}</p>}
     <button className="admin-primary" disabled={pending}>{pending ? "Processing…" : mode === "draft" ? "Confirm move to draft" : deleting ? "Delete sale" : "Reverse sale"}</button>

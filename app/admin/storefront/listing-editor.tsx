@@ -1,4 +1,5 @@
 "use client";
+import { AmountInput } from "@/app/components/amount-input";
 
 import { startTransition,useActionState,useRef,useState } from "react";
 import { SpecificationsEditor } from "./specifications-editor";
@@ -8,7 +9,8 @@ import type { CategoryId,Product } from "@/lib/products";
 import { saveListing,deleteListingDraft } from "./actions";
 import { categoryLabels,conditions,defaultSpecs,editableDetail,listingName,listingPath } from "./listing-fields";
 
-export function ListingEditor({product,version,published,canPublish,canDelete,saved,stockSources,components,preset,specificationNames}:{
+export function ListingEditor({product,version,published,canPublish,canDelete,saved,stockSources,components,preset,specificationNames,openPhotos}:{
+  openPhotos?:boolean;
   specificationNames:{label:string;heading:string;active:boolean}[];
   preset?:{id:string;category:CategoryId;brand:string;model:string;condition?:Product["condition"];specs:Product["details"]};
   stockSources:{id:string;category:CategoryId;label:string}[];
@@ -56,10 +58,10 @@ export function ListingEditor({product,version,published,canPublish,canDelete,sa
           <select name="category" value={category} onChange={(event)=>setCategory(event.target.value as CategoryId)}>
             {Object.entries(categoryLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
           </select>}</label>
-        <label>Brand<input name="brand" maxLength={90} defaultValue={product?.brand??preset?.brand} placeholder="Dell" required/></label>
+        <label>Brand<input name="brand" maxLength={90} defaultValue={product?.brand??preset?.brand} placeholder="Dell" required={!source}/></label>
         <label>Model<input name="model" maxLength={140} defaultValue={product?.model??preset?.model} placeholder="Latitude 5420" required/></label>
         <label>Storefront title <small>Optional. Uses the model name when blank.</small><input name="title" maxLength={140} defaultValue={options?.website?.title}/></label>
-        <label>Offer price (₹)<input name="price" type="number" min="0" max="99999999.99" step="0.01" defaultValue={product?.price.replace(/[^0-9.]/g,"")} required/></label>
+        <label>Offer price (₹)<AmountInput name="price" min="0" max="99999999.99" defaultValue={product?.price.replace(/[^0-9.]/g,"")} required={!source}/></label>
         <label>Condition<select name="condition" defaultValue={product?.condition??preset?.condition??""}><option value="">Not specified</option>
           {conditions.map((value)=><option key={value}>{value}</option>)}</select></label>
         <label className="sf-wide">Linked stock
@@ -75,7 +77,7 @@ export function ListingEditor({product,version,published,canPublish,canDelete,sa
       </div>
     </section>
     <SpecificationsEditor key={category} rows={specs} names={specificationNames}/>
-    <details className="sf-panel">
+    <details className="sf-panel" id="listing-photos" open={openPhotos}>
       <summary>Photos and video</summary>
       <PhotoEditor photos={photos} onChange={setPhotos}/>
       <div className="sf-fields">
@@ -96,7 +98,7 @@ export function ListingEditor({product,version,published,canPublish,canDelete,sa
             const item=rows[index];
             return <div className="sf-fields" key={index}>
               <label>Capacity<input name={part+"Capacity"} maxLength={40} placeholder="16 GB" defaultValue={item?.capacity}/></label>
-              <label>Extra price (₹)<input name={part+"Price"} type="number" step="0.01" min="0" max="99999999.99" defaultValue={item?.extraPrice}/></label>
+              <label>Extra price (₹)<AmountInput name={part+"Price"} min="0" max="99999999.99" defaultValue={item?.extraPrice}/></label>
               <label>Component<select name={part+"Component"} defaultValue={item?.componentId??""}>
                 <option value="">Select component</option>
                 {item?.componentId&&!components.some(({id})=>id===item.componentId)&&<option value={item.componentId}>Previously linked component</option>}
@@ -118,7 +120,7 @@ export function ListingEditor({product,version,published,canPublish,canDelete,sa
           <label>Featured order <small>Lower numbers appear first.</small><input name="priority" type="number" min={0} max={9999} defaultValue={options?.website?.priority}/></label>
           <label className="sf-check"><input type="checkbox" name="featured" value="yes" defaultChecked={options?.website?.featured}/>Feature on the home page when in stock</label>
           <label className="sf-check"><input type="checkbox" name="allowReservations" value="yes" defaultChecked={booking?.enabled!==false}/>Allow reservation requests</label>
-          <label>Booking amount (₹)<input name="bookingAmount" type="number" min={0} max={99999999.99} step="0.01" defaultValue={booking?.amount}/></label>
+          <label>Booking amount (₹)<AmountInput name="bookingAmount" min={0} max={99999999.99} defaultValue={booking?.amount}/></label>
           <label>Booking validity<input name="validity" maxLength={150} defaultValue={booking?.validity} placeholder="For example, 48 hours"/></label>
           <label className="sf-wide">Reservation terms<textarea name="terms" rows={3} maxLength={2500} defaultValue={booking?.terms}/></label>
         </>}

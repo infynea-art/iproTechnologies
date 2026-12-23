@@ -1,3 +1,4 @@
+import { chennaiOriginNote } from "./laptop-remarks.mjs";
 export const serviceTypes = ["Internal Service", "Existing Customer Service", "External Customer Service"] as const;
 export type ServiceType = typeof serviceTypes[number];
 
@@ -47,7 +48,16 @@ export const operationFields = {
 } satisfies Record<string, Field[]>;
 
 export const internalSpecFields = ["Processor Brand", "Processor", "Variant", "RAM", "SSD", "Graphics", "Display", "Keyboard"].map((label) => field(label, label));
-export const stockInServiceTask = "OS Installation";
+
+export function serviceIssueTextError(value:string) {
+  if(!value.trim())return "Enter a description.";
+  if(chennaiOriginNote.test(value.trim()))return "Enter a service issue description.";
+  if(value.trim().length>150)return "Use 150 characters or fewer.";
+  if(/[|·\r\n]/.test(value))return "Use one description per row, without a vertical bar or middle dot.";
+  return "";
+}
+
+export const stockInServiceTask = "QC Pending";
 export const internalQcFields = [
   field("condition", "Condition after passing QC", "choice", false, ["Excellent", "Good", "Fair"]),
   ...internalSpecFields, field("serial", "Serial number"),
@@ -60,7 +70,9 @@ export function serviceQcFields(job:Job) {
 }
 
 export type Operation = keyof typeof operationFields;
-export const operationLabels: Record<Operation, string> = {
+export const operationLabels: Record<Operation | "issues-edit" | "qc-reversed", string> = {
+  "issues-edit": "Service issues corrected",
+  "qc-reversed": "QC Completion Reversed",
   queue: "Queue inspection", inspect: "Save inspection / estimate", approve: "Record customer approval",
   start: "Start / resume service", wait: "Wait for parts", work: "Record work and parts", send: "Send to outside service",
   return: "Receive from outside service", complete: "Service Done · send to QC", qc: "Record QC result",
@@ -98,6 +110,14 @@ export const laptopPartTypes = ["RAM","SSD","Display","Keyboard","Other"] as con
 export const laptopPartActions = ["Added","Replaced","Removed","Swapped"] as const;
 export const issueOutcomes = ["Pending","Partially done","Done"] as const;
 export type ServiceIssue = { id:string; problem:string; outcome:typeof issueOutcomes[number]; notes?:string; workedBy?:string };
+
+export function serviceIssueSummary({problem,outcome,notes,workedBy}:ServiceIssue) {
+  if(outcome!=="Done")return [problem,outcome,notes,workedBy].filter(Boolean).join(" · ");
+  const work=notes?.trim().replace(/\bqc\b/gi,"QC")||"Resolved";
+  const person=workedBy?.trim();
+  return `${problem} - ${work}${person?` by ${person}`:""}`;
+}
+
 export type LaptopPartChange = {
   part:string; action:string; before:string; after:string;
   donorToken?:string; donorModel?:string; donorBefore?:string; donorAfter?:string; donorJob?:string; scrap?:boolean; sourceReference?:string;
@@ -111,7 +131,7 @@ export function correctionFields(action: ServiceEvent["action"], customer: boole
     return: ["custodian","remarks"], complete: ["completedBy","secondPerson","resolved","work","specifications","remaining","remarks"],
     bill: ["parts","labour","discount","coverage","remarks"], qc: ["inspector","remarks"], deliver: ["deliveredBy","collectedBy","accessories","acknowledgement","remarks"],
   };
-  if (action === "correct" || action === "delete") return [];
+  if (action === "correct" || action === "delete" || action === "move" || action === "issues-edit" || action === "qc-reversed") return [];
   const source = action === "receive" ? customer ? [...intakeFields,...custodyFields] : internalIntakeFields : stageFields(action,customer);
   return source.filter(({name}) => ((names as Partial<Record<typeof action, string[]>>)[action] ?? ["remarks"]).includes(name));
 }
@@ -119,6 +139,11 @@ export function correctionFields(action: ServiceEvent["action"], customer: boole
 export const componentActions = ["Installed", "Removed · faulty", "Removed · tested working", "Removed · customer return", "Removed · retention approved"] as const;
 export const moneyLabel = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);
 export const dateToday = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
+
+export function isInventoryQCSetup(event:ServiceEvent) {
+  return event.action==="receive"&&event.status==="QC Pending"&&
+    !event.detail.stockReceipt&&!event.detail.problem&&!event.detail.remarks;
+}
 
 export type Device = {
   key: string; token?: string; serial: string; brand?: string; model: string; series?: string; specifications: string;
@@ -131,7 +156,26 @@ export type Issue = { problem: string; repair: string; parts: string };
 export type Component = { product: string; action: string; quantity: number; notes: string; name?: string };
 export type Payment = { account: number; amount: number; reference: string; name?: string; method?: string };
 export type ServiceEvent = {
-  id: string; action: Operation | "receive" | "correct" | "delete"; actor: string; at: number; detail: Values;
-  status: string; issues?: Issue[]; issueUpdates?:ServiceIssue[]; components?: Component[]; laptopParts?: LaptopPartChange[]; payments?: Payment[]; target?: string; changes?: Values;
+  id: string; action: Operation | "receive" | "correct" | "delete" | "move" | "issues-edit" | "qc-reversed"; actor: string; at: number; detail: Values;
+  status: string; completionId?:string; issues?: Issue[]; removedIssues?: string[]; issueUpdates?:ServiceIssue[]; components?: Component[]; laptopParts?: LaptopPartChange[]; payments?: Payment[]; target?: string; changes?: Values;
 };
 export type Photo = { id: string; name: string };
+
+export const serviceAndQCLabel="Service Done & QC Done";
+
+export function pairedServiceQC(rows:readonly {jobId:string;event:ServiceEvent}[]) {
+  const previous=new Map<string,ServiceEvent>();
+  const completions=new Map<string,ServiceEvent>();
+  const qcIds=new Set<string>();
+  for(const {jobId,event} of rows){
+    const before=previous.get(jobId);
+    if(event.action==="qc"&&event.detail.result==="Pass"&&event.status==="Service Done"&&before?.action==="complete"&&
+      (event.completionId?event.completionId===before.id:
+        before.status==="QC Pending"&&event.actor===before.actor&&event.detail.date===before.detail.date&&event.at-before.at>=0&&event.at-before.at<=1000)){
+      completions.set(before.id,event);
+      qcIds.add(event.id);
+    }
+    previous.set(jobId,event);
+  }
+  return {completions,qcIds};
+}

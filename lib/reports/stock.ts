@@ -51,7 +51,7 @@ export function stockRows(filter:string):ReportRow[] {
     return [...locations].filter((location)=>location!=="Reserved").flatMap((location)=>{
       const fields=product.specifications;
       const quantities=[
-        ["On hand",product.balances[location]??0],
+        [product.serviceHold?"Service":"On hand",product.balances[location]??0],
         ["Faulty",product.faulty[location]??0],
         ["Reserved",product.reserved[location]??0],
       ] as const;

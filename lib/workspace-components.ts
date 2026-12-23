@@ -1,3 +1,4 @@
+import { canStartWorkspaceOperation,canConfirmWorkspaceOperation,canUseLocation,hasWorkspacePermission } from "./workspace-policy.mjs";
 import { componentCapacity as amount,installedCapacity,knownComponentCapacity,laptopPartCompatible,ramGeneration } from "./component-capacity.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { staffDb, transact } from "./staff-db.mjs";
@@ -21,7 +22,7 @@ type Input = {request:string;action:Action;product:string;removed:string;locatio
   token:string;donor:string;job:string;ownership:"company"|"customer";currentInstalled:string;destination:string;bucket:string;reason:string;remarks:string;verified:boolean};
 type Preview = {entries:Delta[];units:UnitChange[];version:string;date:string;quantity:number;reason:string};
 type Actor = {id:number;role:string};
-type MovementRow = {id:string;date:string;location:string;state:string;input:string;entries:string;units:string;actor:string;sequence:number;recorded_at:number;reversedBy:string|null;reversal_reason:string|null;reversed_at:number|null};
+type MovementRow = {id:string;owner_id:number;date:string;location:string;state:string;input:string;entries:string;units:string;actor:string;sequence:number;recorded_at:number;reversedBy:string|null;reversal_reason:string|null;reversed_at:number|null};
 type Product = ReturnType<typeof quantityProducts>[number];
 
 export function componentProducts() {
@@ -212,9 +213,12 @@ function plan(input:Input): Preview {
 }
 
 export function componentCommand(actor:Actor,form:FormData) {
-  verify(actor.role==="Owner / Super Admin","Owner access is required.");
+  verify(canStartWorkspaceOperation(actor,"Components"),"Component movement access is required.");
   const mode=String(form.get("intent"));
   const input=inputFrom(form,mode==="draft");
+  verify(!input.location&&mode==="draft"||canUseLocation(actor,input.location),"Movement location access is required.");
+  verify(input.ownership!=="customer"||hasWorkspacePermission(actor,"Sensitive","Customer Information"),"Customer information access is required.");
+  verify(mode!=="confirm"||canConfirmWorkspaceOperation(actor,"Components"),"Component confirmation access is required.");
   return transact(()=>{
     const db=initialize();
     const prior=db.prepare("SELECT state,owner_id FROM workspace_component_moves WHERE id=?").get(input.request);

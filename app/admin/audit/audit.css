@@ -5,7 +5,7 @@
 .physical-audit-header p,.physical-audit .admin-card > p { margin:3px 0; color:#526781; }
 .physical-audit-actions,.physical-audit-filters { display:flex; align-items:end; gap:10px; flex-wrap:wrap; }
 .physical-audit-filters { margin:8px 0; }
-.physical-audit-actions a,.physical-audit-filters button:not(.admin-primary),.physical-audit-edit,.physical-audit-row-form button:not(.admin-primary),.physical-audit-dialog-header button {
+.physical-audit-actions a,.physical-audit-export,.physical-audit-filters button:not(.admin-primary),.physical-audit-edit,.physical-audit-row-form button:not(.admin-primary),.physical-audit-dialog-header button {
   padding:5px 9px; border:1px solid #dae4ef; border-radius:5px; background:#fff; color:#285ba6; font-size:12px; font-weight:650;
 }
 .physical-audit-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
@@ -40,4 +40,49 @@
 .physical-audit-edit-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:10px 0; }
 @media(max-width:600px) {
   .physical-audit-counts,.physical-audit-edit-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+.physical-audit-table .physical-audit-checks { width:100%; }
+.physical-audit-table .physical-audit-issues-column { width:34%; min-width:14rem; max-width:none; }
+.physical-audit-issues {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  gap:.35rem;
+  margin:0;
+  padding:0;
+  list-style:none;
+  white-space:normal;
+}
+.physical-audit-issues li {
+  padding:.25rem .45rem;
+  border:1px solid #dce5ef;
+  border-radius:5px;
+  background:#f5f8fc;
+}
+.physical-audit-issue-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; margin:.35rem 0; }
+.physical-audit-issue-actions button {
+  padding:5px 9px;
+  border:1px solid #dae4ef;
+  border-radius:5px;
+  background:#fff;
+  color:#285ba6;
+  font:inherit;
+  font-size:12px;
+  font-weight:650;
+}
+.physical-audit-issue-actions button:disabled { opacity:.65; }
+
+.physical-audit-export { display:inline-flex; align-items:center; gap:.45rem; }
+.physical-audit-export:disabled { opacity:.65; cursor:wait; }
+.physical-audit-export-spinner {
+  width:.85rem;
+  height:.85rem;
+  border:2px solid currentColor;
+  border-inline-end-color:transparent;
+  border-radius:50%;
+  animation:physical-audit-export-spin .7s linear infinite;
+}
+@keyframes physical-audit-export-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) {
+  .physical-audit-export-spinner { animation:none; }
 }

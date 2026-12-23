@@ -1,13 +1,14 @@
 import { requireWorkspaceApproval } from "./administration-approval";
 import { staffDb,transact } from "./staff-db.mjs";
 import { canUseLocation,hasWorkspacePermission,locationSettings,policyTable } from "./workspace-policy.mjs";
+import { serviceStockNotes } from "./workspace-service";
 import { dateToday } from "./service-workflow";
-import { editableDetails,editInventory,inventoryUnits,tokenValues,type Fields,type Unit } from "./workspace-inventory";
+import { editableDetails,editInventory,inventoryUnits,inventoryStatuses,isService,tokenValues,type Fields,type Unit } from "./workspace-inventory";
 
 type Actor={id:number;name:string;role:string;roleId:string;locationId:string};
 type Audit={id:number;date:string;location:string;author:string;created_at:number;closed_at:number|null};
 export type CheckStatus=""|"Yes"|"No";
-export type AuditLaptop={token:string;serial:string;model:string;brand:string;series:string;processor:string;ram:string;ssd:string;graphics:string;condition:string;inventoryStatus:string};
+export type AuditLaptop={token:string;serial:string;model:string;brand:string;series:string;processor:string;ram:string;ssd:string;graphics:string;condition:string;inventoryStatus:string;ramUpgradable?:string;touch?:string;issues?:string[]};
 type Check={token:string;status:CheckStatus;remarks:string;version:number;snapshot:string;observed:string;reviewer_name:string|null;checked_at:number|null};
 type Change={id:number;token:string;reason:string;previous:string;updated:string;actor:string;changed_at:number};
 
@@ -28,7 +29,9 @@ export function auditPermissions(actor:Actor) {
 
 export function auditSnapshot(unit:Unit):AuditLaptop {
   return {token:unit.token,serial:unit.serial,model:unit.model,brand:unit.brand,series:unit.series,processor:unit.processor,
-    ram:unit.fields.RAM||"",ssd:unit.fields.SSD||"",graphics:unit.fields.Graphics||"",condition:unit.condition,inventoryStatus:unit.status||""};
+    ram:unit.fields.RAM||"",ssd:unit.fields.SSD||"",
+    ramUpgradable:unit.fields["RAM Upgrade Option"]||unit.fields["RAM Upgrade"]||"",
+    touch:unit.fields["Touch / NOn Touch"]||unit.fields["Touch / Non Touch"]||unit.fields.Touch||"",graphics:unit.fields.Graphics||"",condition:unit.condition,inventoryStatus:unit.status||""};
 }
 
 function initialize() {
@@ -50,6 +53,11 @@ function initialize() {
 const runsQuery=`SELECT a.*,u.name AS author FROM workspace_physical_audits a JOIN workspace_users u ON u.id=a.owner`;
 const checkQuery=`SELECT c.*,u.name AS reviewer_name FROM workspace_physical_audit_checks c LEFT JOIN workspace_users u ON u.id=c.reviewer`;
 const readAudit=(id:number)=>staffDb().prepare(runsQuery+" WHERE a.id=?").get(id) as Audit|undefined;
+const faultySnapshot=(laptop:AuditLaptop)=>[laptop.condition,laptop.inventoryStatus].some(value=>/^faulty$/i.test(value));
+const eligibleUnit=(unit:Unit,location:string)=>unit.site===location&&
+  !["Sold","In Transit","Receipt voided"].includes(unit.status??"")&&!inventoryStatuses.faulty[1](unit);
+const issuesFor=(units:Unit[])=>serviceStockNotes(units.map(unit=>isService(unit)?unit:{...unit,remarks:""}));
+const issuesList=(notes:string|undefined)=>notes?.split(" · ").filter(Boolean)??[];
 const canView=(actor:Actor,audit:Audit|undefined):audit is Audit=>Boolean(audit&&auditPermissions(actor).view&&canUseLocation(actor,audit.location));
 
 export function auditHistory(actor:Actor) {
@@ -62,15 +70,27 @@ export function readPhysicalAudit(actor:Actor,id:number) {
   const audit=readAudit(id);
   if(!canView(actor,audit))return;
   const db=staffDb();
-  const checks=(db.prepare(checkQuery+" WHERE audit_id=? ORDER BY token COLLATE NOCASE").all(id) as Check[]).map((row)=>({
+  const saved=(db.prepare(checkQuery+" WHERE audit_id=? ORDER BY token COLLATE NOCASE").all(id) as Check[]).map((row)=>({
     ...row,original:JSON.parse(row.snapshot) as AuditLaptop,laptop:JSON.parse(row.observed) as AuditLaptop,
   }));
+  const tokens=new Set(saved.map(row=>row.token));
+  const live=audit.closed_at?[]:inventoryUnits().filter(unit=>tokens.has(unit.token));
+  const current=new Map(live.map(unit=>[unit.token,unit]));
+  const issues=issuesFor(live.filter(unit=>eligibleUnit(unit,audit.location)));
+  const checks=saved.flatMap<(typeof saved)[number]&{unit?:Unit;issues:string[]}>(row=>{
+    const unit=current.get(row.token);
+    if(faultySnapshot(row.original)||faultySnapshot(row.laptop)||unit&&inventoryStatuses.faulty[1](unit))return [];
+    if(!unit||!eligibleUnit(unit,audit.location))return [{...row,unit:undefined,issues:row.laptop.issues??[]}];
+    const currentIssues=issuesList(issues.get(row.token));
+    return [{...row,unit,issues:currentIssues,laptop:{...auditSnapshot(unit),issues:currentIssues}}];
+  });
   const changes=db.prepare("SELECT 1 FROM pragma_table_info('workspace_inventory_audit') WHERE name='physical_audit_id'").get()
     ? (db.prepare(`SELECT a.id,a.token,a.reason,a.previous,a.updated,u.name AS actor,a.changed_at
       FROM workspace_inventory_audit a JOIN workspace_users u ON u.id=a.actor WHERE physical_audit_id=? ORDER BY a.id`).all(id) as Change[])
       .map((change)=>({...change,before:JSON.parse(change.previous) as Fields,after:JSON.parse(change.updated) as Fields}))
     : [];
-  return {audit,checks,changes};
+  const included=new Set(checks.map(row=>row.token));
+  return {audit,checks,changes:changes.filter(change=>included.has(change.token))};
 }
 
 export function startPhysicalAudit(actor:Actor,date:string,location:string):{id:number}|{error:string} {
@@ -85,12 +105,13 @@ export function startPhysicalAudit(actor:Actor,date:string,location:string):{id:
     const db=staffDb();
     const previous=db.prepare("SELECT id FROM workspace_physical_audits WHERE date=? AND location=?").get(date,location);
     if(previous)return {id:Number(previous.id)};
-    const units=inventoryUnits().filter((unit)=>unit.site===location&&unit.status!=="Sold"&&unit.status!=="Receipt voided");
+    const units=inventoryUnits().filter(unit=>eligibleUnit(unit,location));
+    const issues=issuesFor(units);
     if(!units.length)return {error:"No laptop tokens are currently recorded at this location."};
     const id=Number(db.prepare("INSERT INTO workspace_physical_audits(date,location,owner) VALUES(?,?,?)").run(date,location,actor.id).lastInsertRowid);
     const add=db.prepare("INSERT INTO workspace_physical_audit_checks(audit_id,token,snapshot,observed) VALUES(?,?,?,?)");
     for(const unit of units) {
-      const snapshot=JSON.stringify(auditSnapshot(unit));
+      const snapshot=JSON.stringify({...auditSnapshot(unit),issues:issuesList(issues.get(unit.token))});
       add.run(id,unit.token,snapshot,snapshot);
     }
     return {id};
@@ -118,6 +139,9 @@ export function savePhysicalCheck(actor:Actor,id:number,token:string,form:FormDa
     const db=staffDb();
     const existing=db.prepare("SELECT version,observed FROM workspace_physical_audit_checks WHERE audit_id=? AND token=?").get(id,token);
     if(!existing||existing.version!==Number(form.get("revision")))return "This row changed. Reopen the audit and review the latest entry.";
+    const unit=inventoryUnits().find(item=>item.token===token);
+    const saved=JSON.parse(String(existing.observed)) as AuditLaptop;
+    if(faultySnapshot(saved)||unit&&inventoryStatuses.faulty[1](unit))return "Faulty stock is excluded from physical audits.";
     let observed=String(existing.observed);
     if(correction) {
       const update=new FormData();
@@ -134,8 +158,8 @@ export function savePhysicalCheck(actor:Actor,id:number,token:string,form:FormDa
       if(typeof condition==="string")update.set("Condition",condition);
       const error=editInventory(actor,update,audit);
       if(error)return error;
-      const unit=inventoryUnits().find((item)=>item.token===token);
-      if(unit)observed=JSON.stringify(auditSnapshot(unit));
+      const corrected=inventoryUnits().find((item)=>item.token===token);
+      if(corrected)observed=JSON.stringify(auditSnapshot(corrected));
     }
     db.prepare(`UPDATE workspace_physical_audit_checks SET status=?,remarks=?,observed=?,reviewer=?,checked_at=unixepoch(),version=version+1
       WHERE audit_id=? AND token=?`).run(status,remarks,observed,actor.id,id,token);
@@ -150,8 +174,15 @@ export function completePhysicalAudit(actor:Actor,id:number) {
     if(!canView(actor,audit))return "This audit is unavailable.";
     if(audit.closed_at)return "";
     const db=staffDb();
-    if(db.prepare("SELECT 1 FROM workspace_physical_audit_checks WHERE audit_id=? AND status=''").get(id))
+    const report=readPhysicalAudit(actor,id)!;
+    if(report.checks.some(row=>!row.status))
       return "Save a Yes or No result for every laptop before completing the audit.";
+    const freeze=db.prepare("UPDATE workspace_physical_audit_checks SET observed=? WHERE audit_id=? AND token=?");
+    for(const row of report.checks)freeze.run(JSON.stringify(row.laptop),id,row.token);
+    const included=new Set(report.checks.map(row=>row.token));
+    for(const row of db.prepare("SELECT token,observed FROM workspace_physical_audit_checks WHERE audit_id=?").all(id)){
+      if(!included.has(String(row.token)))freeze.run(JSON.stringify({...JSON.parse(String(row.observed)),inventoryStatus:"Faulty"}),id,row.token);
+    }
     db.prepare("UPDATE workspace_physical_audits SET closed_at=unixepoch(),closed_by=? WHERE id=?").run(actor.id,id);
     return "";
   });

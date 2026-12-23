@@ -43,3 +43,28 @@ export function assignLedgerAccess(actor:Actor,account:number,form:FormData) {
     return true;
   });
 }
+
+export function saveEmployeeLedgerAccess(actor:Actor,form:FormData) {
+  const employee=Number(form.get("id"));
+  const selected=new Set(form.getAll("account").map(Number));
+  if(!ownsWorkspace(actor)||!Number.isSafeInteger(employee)||employee<1)return false;
+  return transact(()=>{
+    const db=initializePolicy();
+    if(!db.prepare("SELECT 1 FROM workspace_users WHERE id=? AND role_id<>'owner'").get(employee))return false;
+    const accounts=salePaymentAccounts();
+    if([...selected].some(id=>!accounts.some(account=>account.id===id)))return false;
+    const save=db.prepare(`INSERT INTO workspace_admin_settings(section,details) VALUES(?,?)
+      ON CONFLICT(section) DO UPDATE SET details=excluded.details`);
+    const previous:number[]=[];
+    for(const {id} of accounts) {
+      const scope=paymentAccountScope(id);
+      const hadAccess=scope.ledgerEmployees.includes(employee);
+      if(hadAccess)previous.push(id);
+      if(hadAccess===selected.has(id))continue;
+      const ledgerEmployees=selected.has(id)?[...scope.ledgerEmployees,employee]:scope.ledgerEmployees.filter(id=>id!==employee);
+      save.run("account-access:"+id,JSON.stringify({...scope,ledgerEmployees}));
+    }
+    administrativeAudit(actor.id,"Payment Accounts","Set employee payment accounts",String(employee),previous,[...selected]);
+    return true;
+  });
+}

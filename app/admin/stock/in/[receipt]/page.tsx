@@ -1,3 +1,6 @@
+import { transactionLocationsFor } from "@/lib/workspace-policy.mjs";
+import { receiptLocations } from "@/lib/laptop-receipts.mjs";
+import { canViewFullWorkspace,canUseLocation,hasWorkspacePermission } from "@/lib/workspace-policy.mjs";
 import { WhatsAppShare } from "@/app/admin/components/whatsapp-share";
 import { stockWhatsAppMessage } from "@/lib/stock-whatsapp";
 import { stockOperationReferences } from "@/lib/operation-references";
@@ -40,13 +43,16 @@ export default function StockReceiptPage(props: PageProps<"/admin/stock/in/[rece
 async function StockReceiptPageContent({ params, searchParams }: PageProps<"/admin/stock/in/[receipt]">) {
   const user = await readAdminSession();
   if (!user) redirect("/admin/login");
-  if (user.role !== "Owner / Super Admin") notFound();
+  const full=canViewFullWorkspace(user);
+  if(!hasWorkspacePermission(user,"Stock Operations","View")||!hasWorkspacePermission(user,"Sensitive","Finance & Account Balances"))notFound();
+  const canEdit=hasWorkspacePermission(user,"Stock Operations","Edit");
+  const canReverse=hasWorkspacePermission(user,"Stock Operations","Reverse");
   const { receipt: reference } = await params;
-  const { edit, delete: remove, payment: paymentResult, tab } = await searchParams;
+  const { edit, corrected, delete: remove, payment: paymentResult, tab } = await searchParams;
   if (reference.startsWith("record-")) {
     const receipt = recordedReceipts().find(entry => entry.id === reference || decodeURIComponent(entry.id) === reference);
-    if (!receipt) notFound();
-    return <RecordedReceiptDetails receipt={{...receipt,number:stockOperationReferences().get(`/admin/stock/in/${receipt.id}`) ?? receipt.number}} business={user.business} tab={tab}/>;
+    if (!receipt||!full&&!receipt.lines.every(line=>canUseLocation(user,line.location))) notFound();
+    return <RecordedReceiptDetails receipt={{...receipt,number:stockOperationReferences().get(`/admin/stock/in/${receipt.id}`) ?? receipt.number}} business={user.business} tab={tab} corrected={corrected==="1"} editing={edit==="1"} canEdit={canEdit&&hasWorkspacePermission(user,"Sensitive","Historical Transaction Corrections")}/>;
   }
   if (!validDraftId(reference)) notFound();
 
@@ -61,7 +67,7 @@ async function StockReceiptPageContent({ params, searchParams }: PageProps<"/adm
     JOIN workspace_users u ON u.id = r.owner_id WHERE r.id = ?
   `).get(reference) as Receipt | undefined : undefined;
   const receipt = laptop ?? quantity;
-  if (!receipt) notFound();
+  if (!receipt||!canUseLocation(user,receipt.location)) notFound();
   const number = stockOperationReferences().get(`/admin/stock/in/${reference}`) ?? stockReceiptNumbers().get(reference);
   if (stockReceiptVoided(reference)) return <main className="admin-inventory">
     <h1>{number}</h1><p>Receipt deleted.</p>
@@ -86,7 +92,7 @@ async function StockReceiptPageContent({ params, searchParams }: PageProps<"/adm
     previous_date: string; next_date: string; previous_remarks: string; next_remarks: string;
   }[] : [];
 
-  const payment=stockPurchasePayment(reference);
+  const payment=full?stockPurchasePayment(reference):undefined;
   const account=payment?salePaymentAccounts(true).find(({id})=>id===Number(payment.account)):undefined;
   const billItems = units.length ? units.map((unit,index)=>({
     line:index,name:[specs.Brand,specs.Model].filter(Boolean).join(" ") || "Laptop",
@@ -100,16 +106,22 @@ async function StockReceiptPageContent({ params, searchParams }: PageProps<"/adm
         ["Purchase reference",receipt.purchase_reference ?? ""],["Received by",receipt.author]]} items={billItems}
       history={{href:"/admin/stock/in",label:"Stock IN History"}}
       actions={<>
-        <Link href={`/admin/stock/in/${reference}?edit=1#receipt-editor`}>Edit Receipt</Link>
-        <WhatsAppShare message={stockWhatsAppMessage(reference,number)}/>
-        <Link href={`/admin/stock/in/${reference}?delete=1#receipt-delete`} data-danger="true">Delete Receipt</Link>
+        {canEdit&&<Link href={`/admin/stock/in/${reference}?edit=1#receipt-editor`}>Edit Receipt</Link>}
+        {canReverse&&<Link href={`/admin/stock/in/${reference}?delete=1#receipt-delete`} data-danger="true">Delete Receipt</Link>}
+        {full&&<WhatsAppShare message={stockWhatsAppMessage(reference,number)}/>}
       </>}>
+    {corrected==="1"&&<p role="status">Correction recorded.</p>}
+    {edit==="1"&&canEdit&&<EditReceipt key={corrections[0]?.id??"original"} reference={reference}
+      version={String(corrections[0]?.id??"original")} originalDate={receipt.received_on} originalRemarks={receipt.remarks} location={receipt.location}
+      locations={transactionLocationsFor("receiving",receiptLocations).filter(site=>canUseLocation(user,site))} specs={specs} units={units.map(({token,serial})=>({token,serial}))} laptop={Boolean(laptop)}
+      supplier={receipt.supplier} purchaseReference={receipt.purchase_reference} cost={receipt.cost_paise}
+      condition={receipt.condition} health={receipt.health}/>}
     {payment&&<section className="admin-card" id="supplier-payment">
       <h2>Supplier Payment</h2>
       <p>{displayDate(String(payment.date))} · {account?accountLabel(account):"Payment account"} · {accountMoney(Number(payment.amount))}</p>
       {payment.reference&&<p>{String(payment.reference)}</p>}
       {paymentResult==="invalid"&&<p role="alert">Check the reversal date, reason and confirmation.</p>}
-      {payment.reversed_on?<p>Reversed {displayDate(String(payment.reversed_on))} · {String(payment.reversal_reason)}</p>:<details>
+      {payment.reversed_on?<p>Reversed {displayDate(String(payment.reversed_on))} · {String(payment.reversal_reason)}</p>:user.role==="Owner / Super Admin"&&<details>
         <summary>Reverse Supplier Payment</summary>
         <form action={reverseSupplierPayment} className="admin-stock-fields">
           <input type="hidden" name="receipt" value={reference}/>
@@ -148,15 +160,15 @@ async function StockReceiptPageContent({ params, searchParams }: PageProps<"/adm
     {units.length > 0 && <section className="admin-card">
       <h2>Received tokens and current details</h2>
       <div className="admin-stock-table admin-history-table">
-        <WorkspaceTable><thead><tr>{["Token", "Status", "Remarks", "Serial number"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <WorkspaceTable compact><thead><tr>{["Token", "Serial number", "Status", "Remarks"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{units.map((unit) => <tr key={unit.token}>
             <td><Link href={`/admin/inventory?token=${encodeURIComponent(unit.token)}#inventory-history`}>{unit.token}</Link></td>
-            <td>{unit.status}</td><td>{unit.remarks || "—"}</td><td>{unit.serial || "—"}</td>
+            <td className="receipt-serial-value">{unit.serial}</td><td>{unit.status}</td><td>{unit.remarks || "—"}</td>
           </tr>)}</tbody>
         </WorkspaceTable>
       </div>
     </section>}
-    <EditReceipt key={`${corrections[0]?.id ?? "original"}:${edit === "1"}`} reference={reference} initiallyOpen={edit === "1"} originalDate={receipt.received_on} originalRemarks={receipt.remarks} />
+
     {corrections.length > 0 && <section className="admin-card">
       <h2>Correction history</h2>
       <ul>{corrections.map((item) => <li key={item.id}>
@@ -166,7 +178,7 @@ async function StockReceiptPageContent({ params, searchParams }: PageProps<"/adm
         {item.previous_remarks !== item.next_remarks && <p>Remarks changed from {item.previous_remarks || "blank"} to {item.next_remarks || "blank"}.</p>}
       </li>)}</ul>
     </section>}
-    <DeleteReceipt key={String(remove)} reference={reference} initiallyOpen={remove === "1"} />
+    {remove==="1"&&canReverse&&<DeleteReceipt reference={reference} initiallyOpen/>}
     </StockOperationReceipt>
   </main>;
 }

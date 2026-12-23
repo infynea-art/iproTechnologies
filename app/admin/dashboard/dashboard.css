@@ -130,3 +130,15 @@
 }
 .db-account summary { cursor: pointer; font-weight: 700; }
 .db-account :is(p,ul,form) { margin-top: 8px; }
+
+
+.db-table, .db-quick { overscroll-behavior-inline: contain; }
+@media (hover: hover) {
+  .db-kpi:hover, .db-quick a:hover { background-color: #f2f7ff; border-color: #8eadd6; text-decoration: none; }
+  .db-tasks a:hover { background-color: #f2f7ff; border-radius: .35rem; text-decoration: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .db-kpi, .db-quick a, .db-tasks a {
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+}

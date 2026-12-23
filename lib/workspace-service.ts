@@ -1,18 +1,21 @@
-import { accountAvailableTo,assignDocumentReference,masterRows,canUseLocation,canViewWorkspaceService,configuredQC,hasWorkspacePermission,rolePolicy,transactionLocationsFor } from "./workspace-policy.mjs";
+import { chennaiOriginNote,cleanLaptopRemarks,cleanLaptopRemarkFields,qcPendingNote } from "./laptop-remarks.mjs";
+import { administrativeAudit, accountAvailableTo,assignDocumentReference,masterRows,canUseLocation,canViewWorkspaceService,configuredQC,hasWorkspacePermission,workspacePolicy,transactionLocationsFor } from "./workspace-policy.mjs";
 import { randomUUID } from "node:crypto";
 import { permanentDeletionScope, staffDb, transact } from "./staff-db.mjs";
 import { quantityProducts } from "./quantity-receipts.mjs";
 import { salePaymentAccounts, saleTableExists } from "./workspace-sales.mjs";
+import { salePartSpecifications } from "./sale-component-changes.mjs";
 import { transferIssues, transferLocation } from "./stock-transfers.mjs";
+import { componentCapacity, installedCapacity, knownComponentCapacity, laptopPartCompatible, ramGeneration } from "./component-capacity.mjs";
 import {
-  allowedOperations, componentActions, correctionFields, custodyFields, dateToday, externalFields, intakeFields, internalIntakeFields, serviceQcFields, stockInServiceTask, internalSpecFields, issueOutcomes, laptopPartActions, laptopPartTypes, serviceLocations, stageFields,
+  allowedOperations, componentActions, correctionFields, custodyFields, dateToday, externalFields, intakeFields, internalIntakeFields, serviceQcFields, serviceIssueTextError, stockInServiceTask, internalSpecFields, issueOutcomes, laptopPartActions, laptopPartTypes, serviceLocations, stageFields,
   type Component, type Device, type Field, type Issue, type Job, type LaptopPartChange, type Operation, type Payment, type Photo, type ServiceEvent, type ServiceIssue, type ServiceType, type Values,
 } from "./service-workflow";
 
 const owner = "Owner / Super Admin";
 export const serviceRoles = [owner, "Inventory Manager", "Warehouse Staff", "Service Technician", "BLR Store Staff", "Chennai Store Staff", "Accounts Staff"];
 type Actor = { id: number; name: string; role: string; roleId?:string; locationId?:string };
-type Laptop = { token: string; serial: string; status: string; location: string | null; source_fields: string | null };
+type Laptop = { updated_at?:number; remarks?:string; token: string; serial: string; status: string; location: string | null; source_fields: string | null };
 
 function initialize() {
   const db = staffDb();
@@ -84,6 +87,26 @@ export function listServiceJobs(includeExpected=false) {
   `).all() as JobRow[]).map(parseJob);
 }
 
+export function qcResults(jobIds:string[]) {
+  if(!jobIds.length)return new Map<string,ServiceEvent>();
+  const entries=staffDb().prepare(`
+    SELECT job_id,payload FROM workspace_service_events
+    WHERE job_id IN (SELECT value FROM json_each(?))
+      AND json_extract(payload,'$.action') IN ('qc','correct','qc-reversed')
+    ORDER BY rowid
+  `).all(JSON.stringify(jobIds)) as {job_id:string;payload:string}[];
+  const events=new Map<string,ServiceEvent[]>();
+  for(const entry of entries){
+    const list=events.get(entry.job_id) ?? [];
+    list.push(JSON.parse(entry.payload) as ServiceEvent);
+    events.set(entry.job_id,list);
+  }
+  return new Map([...events].flatMap(([id,list])=>{
+    const latest=effectiveEvents(list).findLast(event=>event.action==="qc"||event.action==="qc-reversed");
+    return latest?.action==="qc"?[[id,latest] as const]:[];
+  }));
+}
+
 export function serviceJob(id: string) {
   const db = initialize();
   const row = db.prepare("SELECT * FROM workspace_service_jobs WHERE id=?").get(id) as JobRow | undefined;
@@ -92,55 +115,153 @@ export function serviceJob(id: string) {
   return { job: parseJob(row), events, photos: db.prepare("SELECT id,name FROM workspace_service_photos WHERE job_id=? ORDER BY rowid").all(id) as Photo[] };
 }
 
-export const serviceStockIssueFilters = [
+const serviceStockIssueFilters = [
+  {key:"qc-pending",label:"QC Pending",pattern:/\b(?:pending\s+qc|qc\s+(?:is\s+)?pending)\b/i},
   {key:"motherboard",label:"Motherboard (MB) issue",pattern:/\b(?:mother\s*board|main\s*board|m\s*\.\s*b|mb)\b/i},
-  {key:"parts",label:"Parts repair issue",pattern:/\b(?:parts?|keyboard|battery|hinge|touchpad|trackpad|speaker|camera|display|screen|fan|charger|charging port)\b/i},
+  {key:"parts",label:"Parts repair issue",pattern:/^(?:parts?|parts? repair(?: issue)?)$/i},
   {key:"sundharam",label:"With Sundharam",pattern:/\bsundh?aram\b/i},
   {key:"paint",label:"Paint",pattern:/\b(?:paint(?:ed|ing)?|repaint(?:ed|ing)?)\b/i},
   {key:"manju",label:"With Manju",pattern:/\bmanju\b/i},
-  {key:"other",label:"Other issues"},
-  {key:"unrecorded",label:"No issue recorded"},
 ] as const;
 
-export function serviceStockIssueKeys(value:string|undefined,outside:boolean) {
-  if(!value?.trim())return ["unrecorded"];
-  const matches=serviceStockIssueFilters.flatMap((issue)=>"pattern" in issue&&issue.pattern.test(value) && (outside || (issue.key!=="manju" && issue.key!=="sundharam")) ? [issue.key] : []);
-  return matches.length?matches:["other"];
+const outsideServiceStock=(unit:{site?:string;status?:string|null})=>unit.site==="Other"||unit.status==="Outside Service";
+const pendingInstallationNote=/^os installation(?:\s*[-–—:]?\s*pending)?$/i;
+const issueTextKey=(text:string)=>text.trim().toLowerCase().replace(/\s+/g," ");
+
+export function serviceStockIssues(value:string|undefined,unit:{site?:string;status?:string|null}) {
+  const outside=outsideServiceStock(unit);
+  const issues=new Map<string,{key:string;label:string}>();
+  const notes=splitIssueNotes(value);
+  if(unit.status==="Pending QC"&&!outside)notes.push("QC Pending");
+  for(const note of notes) {
+    if(pendingInstallationNote.test(note)||chennaiOriginNote.test(note))continue;
+    const matches=serviceStockIssueFilters.filter(issue=>issue.pattern.test(note));
+    for(const {key,label} of matches) {
+      if(key==="qc-pending"&&outside)continue;
+      if((key==="manju"||key==="sundharam")&&!outside)continue;
+      issues.set(key,{key,label});
+    }
+    if(!matches.length) {
+      const key="issue:"+issueTextKey(note);
+      issues.set(key,{key,label:note});
+    }
+  }
+  return issues.size?[...issues.values()]:[{key:"unrecorded",label:"No issue recorded"}];
 }
 
 export function matchesServiceStockIssue(notes:Map<string,string>|undefined,unit:{token:string;site:string;status:string|null},key:string|undefined) {
-  return !notes||!serviceStockIssueFilters.some((issue)=>issue.key===key)||serviceStockIssueKeys(notes.get(unit.token),unit.site==="Other" || unit.status==="Outside Service").some((issue)=>issue===key);
+  if(!notes||!key)return true;
+  return serviceStockIssues(notes.get(unit.token),unit).some(issue=>issue.key===key||key==="other"&&issue.key.startsWith("issue:"));
 }
 
 export function serviceDisplayNote(job:Pick<Job,"kind"|"status">,value:string|undefined) {
-  if (job.kind!=="Internal Service" || job.status!=="Outside Service") return value || "";
+  if (job.kind!=="Internal Service") return value || "";
+  if(job.status==="QC Pending")return (value || "").split(/\s*(?:\||·|\n)\s*/)
+    .map(note=>pendingInstallationNote.test(note.trim())?stockInServiceTask:note).join(" · ");
+  if(job.status!=="Outside Service")return value || "";
   return (value || "").split(/\s*(?:\||·|\n)\s*/).filter(note=>
     !/^(?:os installation|qc|pending qc)(?:\s*[-–—:]?\s*(?:pending|done|completed))?$/i.test(note.trim())).join(" · ");
 }
 
+function splitIssueNotes(value:string|undefined) {
+  return (value || "").split(/\s*(?:\||·|\n)\s*/).map(note=>note.trim()).filter(Boolean);
+}
+
 function openServiceNotes(value:string|undefined) {
-  return (value || "").split(/\s*(?:\||·|\n|,)\s*/).map(note=>note.trim()).filter(note=>note &&
-    !/^return(?:ed)? from\b/i.test(note) &&
+  return splitIssueNotes(value?.replaceAll(","," · ")).filter(note=>
+    !/^return(?:ed)? from\b/i.test(note) && !chennaiOriginNote.test(note) &&
     !/^(?:(?:no (?:re)?paint|(?:re)?paint(?:ing|ed)?\s+(?:done|completed|finished)|(?:done|completed) (?:re)?paint(?:ing|ed)?))$/i.test(note));
 }
 
-export function serviceStockNotes(units:readonly {token:string;remarks:string}[]) {
-  const notes=new Map(units.map(({token,remarks})=>[token,openServiceNotes(remarks).join(" · ")]));
+type TokenIssueStock = {token:string;remarks:string;status?:string|null;site?:string;fields?:Record<string,string>};
+
+export function serviceStockNotes(units:readonly TokenIssueStock[],includeStatus=true) {
+  const notes=new Map(units.map(unit=>{
+    const text=[...openServiceNotes(unit.remarks),...splitIssueNotes(unit.fields?.["Service Issues"]),
+      includeStatus&&unit.status==="Pending QC"&&!outsideServiceStock(unit)?stockInServiceTask:undefined].filter(Boolean).join(" · ");
+    return [unit.token,splitIssueNotes(outsideServiceStock(unit)
+      ? serviceDisplayNote({kind:"Internal Service",status:"Outside Service"},text) : text).filter(note=>!pendingInstallationNote.test(note)&&!chennaiOriginNote.test(note)).join(" · ")];
+  }));
   if(!notes.size)return notes;
   const remaining=new Set(notes.keys());
-  for(const job of listServiceJobs()) {
-    const token=job.device.token;
-    if(job.kind!=="Internal Service"||job.status==="Service Done"||!token||!remaining.delete(token))continue;
-    const record=serviceJob(job.id);
-    const issues=record?serviceIssues(record.job,record.events).filter(({outcome})=>outcome!=="Done").map(({problem})=>problem):[];
-    const issueNotes=[...issues.map(value=>serviceDisplayNote(job,value)),...openServiceNotes(serviceDisplayNote(job,job.latestService?.remaining)),...openServiceNotes(serviceDisplayNote(job,job.intake.remarks)),...openServiceNotes(serviceDisplayNote(job,notes.get(token)))];
-    const distinct=new Map(issueNotes.flatMap((value)=>{
-      const text=value?.trim();
-      return text?[[text.toLowerCase(),text] as const]:[];
-    }));
+  const jobs=listServiceJobs().filter(job=>job.kind==="Internal Service"&&job.status!=="Service Done"&&Boolean(job.device.token&&remaining.delete(job.device.token)));
+  const eventsByJob=serviceEventsByJob(jobs);
+  for(const job of jobs) {
+    const token=job.device.token!;
+    const events=eventsByJob.get(job.id) ?? [];
+    const issues=serviceIssues(job,events);
+    const removed=new Set(events.flatMap(event=>event.removedIssues ?? []).map(issueTextKey));
+    const completed=new Set(issues.filter(issue=>issue.outcome==="Done").map(issue=>issueTextKey(issue.problem)));
+    const issueNotes=[
+      ...issues.filter(issue=>issue.outcome!=="Done").map(issue=>issue.problem),
+      ...openServiceNotes(job.latestService?.remaining),...openServiceNotes(job.intake.remarks),notes.get(token),
+      includeStatus&&job.status==="QC Pending"?"QC Pending":undefined,
+    ].flatMap(value=>splitIssueNotes(serviceDisplayNote(job,value)));
+    const pending=new Set(issues.filter(issue=>issue.outcome!=="Done").map(issue=>issueTextKey(issue.problem)));
+    const distinct=new Map(issueNotes.filter(note=>{
+      const key=issueTextKey(note);
+      return !chennaiOriginNote.test(note)&&!completed.has(key)&&(!removed.has(key)||pending.has(key));
+    }).map(note=>[issueTextKey(note),note]));
     notes.set(token,[...distinct.values()].join(" · "));
   }
   return notes;
+}
+
+export function splitServiceRemarks(remarks:string,issues:string[]) {
+  const keys=new Set(issues.map(issueTextKey));
+  const lines=remarks.split(/\s*(?:\||·|\n|,)\s*/);
+  const isIssue=(line:string)=>keys.has(issueTextKey(line))||keys.has("qc pending")&&pendingInstallationNote.test(line.trim());
+  const moved=lines.filter(isIssue);
+  return {
+    issues:moved.filter(line=>!pendingInstallationNote.test(line.trim())),
+    remarks:moved.length?lines.filter(line=>!isIssue(line)).filter(Boolean).join(" · "):remarks,
+  };
+}
+
+export function tokenIssueEditor(unit:TokenIssueStock,includeLegacyRemarks=true) {
+  const db=initialize();
+  const active=db.prepare(`SELECT id,version,status FROM workspace_service_jobs WHERE device_id=? AND kind='Internal Service'
+    AND status NOT IN ('Service Done','Deleted') ORDER BY rowid DESC LIMIT 1`).get(`token:${unit.token.toLowerCase()}`) as {id:string;version:number;status:string}|undefined;
+  const issues=[...new Map(splitIssueNotes(serviceStockNotes([{...unit,remarks:active||includeLegacyRemarks?unit.remarks:""}],false).get(unit.token)).map(issue=>[issueTextKey(issue),issue])).values()];
+  const remarks=cleanLaptopRemarks(unit.remarks,unit.status==="On hand"||unit.status==="Sold");
+  return {active,issues,remarks:includeLegacyRemarks?splitServiceRemarks(remarks,issues).remarks:remarks,
+    version:JSON.stringify([active?.id,active?.version,issues])};
+}
+
+// Called within the inventory details transaction.
+export function editTokenIssues(actor:Pick<Actor,"id"|"role">,unit:TokenIssueStock,form:FormData,remarks:string,reason:string,includeLegacyRemarks:boolean) {
+  const current=tokenIssueEditor(unit,includeLegacyRemarks);
+  const removed=form.getAll("removeServiceIssue").map(String);
+  const added=form.getAll("addServiceIssue").map(value=>String(value).trim());
+  if(form.get("serviceIssueVersion")!==current.version||removed.some(issue=>!current.issues.includes(issue)))
+    return {error:"Service issues changed. Reload and review the token."};
+  if(added.length>30)return {error:"Update up to 30 service issues at a time."};
+  const deleted=new Set(removed.map(issueTextKey));
+  const remaining=new Set(current.issues.map(issueTextKey).filter(key=>!deleted.has(key)));
+  for(const [index,issue] of added.entries()){
+    const key=issueTextKey(issue);
+    const error=serviceIssueTextError(issue)||(remaining.has(key)?"This description is already listed.":"");
+    if(error)return {error:`Service issue ${index+1}: ${error}`};
+    remaining.add(key);
+  }
+  const legacy=includeLegacyRemarks?splitServiceRemarks(unit.remarks,current.issues).issues:[];
+  const misplacedOrigin=splitIssueNotes(unit.fields?.["Service Issues"]).some(note=>chennaiOriginNote.test(note));
+  if(!removed.length&&!added.length&&!legacy.length&&!misplacedOrigin)return {remarks};
+  const cleanRemarks=cleanLaptopRemarks(remarks,unit.status==="On hand"||unit.status==="Sold");
+  const updatedRemarks=includeLegacyRemarks?splitServiceRemarks(cleanRemarks,current.issues).remarks:cleanRemarks;
+  const savedIssues=new Map([...splitIssueNotes(unit.fields?.["Service Issues"]),...legacy]
+    .filter(issue=>!deleted.has(issueTextKey(issue))&&!chennaiOriginNote.test(issue)).map(issue=>[issueTextKey(issue),issue]));
+  if(!current.active)for(const issue of added)savedIssues.set(issueTextKey(issue),issue);
+  const issueNotes=[...savedIssues.values()].join(" · ");
+  if(issueNotes.length>2000)return {error:"Keep the token issues within 2,000 characters."};
+  if(updatedRemarks.length>2000)return {error:"Keep the token remarks and issues within 2,000 characters."};
+  if(current.active&&(removed.length||added.length)) {
+    const author=staffDb().prepare("SELECT name FROM workspace_users WHERE id=?").get(actor.id);
+    record(current.active.id,randomUUID(),{...actor,name:String(author?.name ?? "")},{action:"issues-edit",status:current.active.status,detail:{reason,date:dateToday()},
+      removedIssues:removed,issues:added.map(problem=>({problem,repair:"",parts:""}))});
+    staffDb().prepare("UPDATE workspace_service_jobs SET version=version+1 WHERE id=?").run(current.active.id);
+  }
+  return {remarks:updatedRemarks,issueNotes};
 }
 
 export function servicePhoto(id: string) {
@@ -186,12 +307,13 @@ export function lookupServiceDevices(type: ServiceType, query: string, exact = f
   const db = staffDb();
   const search = query.trim();
   if (type === "Internal Service") {
+    const token = /^token\s*#?\s*(\d+)$/i.exec(search)?.[1];
     const rows = db.prepare(`
       SELECT token,serial,status,location,source_fields FROM inventory_units
       WHERE status IN ('On hand','Service','Inspection Pending','Pending QC','Unverified')
-      AND ${exact ? "token=?" : "instr(lower(token),lower(?))>0"}
+      AND ${exact || token ? "token=?" : "instr(lower(token),lower(?))>0"}
       ORDER BY token=? DESC,token LIMIT 25
-    `).all(search,search) as Laptop[];
+    `).all(token ?? search,token ?? search) as Laptop[];
     return rows.map(inventoryDevice);
   }
   const results: Device[] = [];
@@ -335,25 +457,34 @@ function record(job: string, request: string, actor: Actor, details: Omit<Servic
 export function queueStockInService(actor:Actor,{token,receipt,date,location,remarks}:{
   token:string;receipt:string;date:string;location:string;remarks:string;
 }) {
-  const db = initialize();
   const laptop = inventoryLaptop(token);
   check(laptop && laptop.status==="Pending QC" && laptop.location===location,"The received laptop is unavailable for QC.");
+  createPendingQCJob(actor,laptop,{date,location,remarks,problem:stockInServiceTask,stockReceipt:receipt});
+}
+
+function createPendingQCJob(actor:Actor,laptop:Laptop,intake:Values) {
+  const db = initialize();
   const id = "SVC-"+randomUUID().replaceAll("-","").slice(0,20).toUpperCase();
-  const intake = {date,location,remarks,problem:stockInServiceTask,stockReceipt:receipt};
   db.prepare("INSERT INTO workspace_service_jobs VALUES(?,'Internal Service','QC Pending',?,?,?,1,?)")
-    .run(id,`token:${token.toLowerCase()}`,JSON.stringify(inventoryDevice(laptop)),JSON.stringify(intake),actor.id);
+    .run(id,`token:${laptop.token.toLowerCase()}`,JSON.stringify(inventoryDevice(laptop)),JSON.stringify(intake),actor.id);
   assignDocumentReference("service",id,"SVC");
   record(id,randomUUID(),actor,{action:"receive",status:"QC Pending",detail:intake});
+  return id;
 }
 
 export function pendingTransferIssues(token:string): string[] {
   if (!saleTableExists("workspace_transfer_service")) return [];
   const row = staffDb().prepare(`
-    SELECT t.dispatch FROM workspace_transfer_service s
+    SELECT t.dispatch,i.snapshot FROM workspace_transfer_service s
     JOIN workspace_transfers t ON t.id=s.transfer_id
+    LEFT JOIN workspace_transfer_items i ON i.transfer_id=s.transfer_id AND i.stock_id=s.token AND i.kind='laptop'
     WHERE s.token=? AND s.status='Service' AND t.status='Received'
   `).get(token);
-  return row ? transferIssues(JSON.parse(String(row.dispatch))) : [];
+  if(!row)return [];
+  const dispatch=JSON.parse(String(row.dispatch));
+  return dispatch.issuesByToken===true&&row.snapshot
+    ? transferIssues(JSON.parse(String(row.snapshot)))
+    : transferIssues(dispatch);
 }
 
 export function receiveService(actor: Actor, type: ServiceType, form: FormData) {
@@ -399,7 +530,7 @@ export function receiveService(actor: Actor, type: ServiceType, form: FormData) 
         check(device.phone.replace(/\D/g,"").length >= 7, "Enter a valid customer contact number.");
       } else {
         check(!internalServiceMoveRequired(device),
-          "Mark this laptop for service using Service Move or Service Stock Move before opening a job.");
+          "Mark this laptop for service using Service Move Others before opening a job.");
         const location = transferLocation(device.location);
         check(transactionLocationsFor("service",[...serviceLocations]).includes(location), "The laptop needs a verified stock location to start service.");
         intake.location = location;
@@ -418,9 +549,45 @@ export function receiveService(actor: Actor, type: ServiceType, form: FormData) 
   });
 }
 
+// Called inside the token inventory transaction.
+export function reportInventoryIssues(actor:Actor,token:string,location:string,descriptions:string[],disposition:"service"|"sale") {
+  const db=initialize();
+  const laptop=inventoryLaptop(token);
+  check(laptop&&transferLocation(laptop.location)===location,"This laptop’s location changed.");
+  const deviceId=`token:${token.toLowerCase()}`;
+  check(!db.prepare(`SELECT 1 FROM workspace_service_jobs WHERE device_id=? AND status NOT IN
+    ('Delivered','Returned Without Repair','Deleted','Service Done')`).get(deviceId),"This laptop already has an open service job.");
+  const fields=fieldsFor(laptop);
+  const before=splitIssueNotes(fields["Service Issues"]);
+  const issues=[...new Map([...before,...descriptions].map(description=>[issueTextKey(description),description])).values()];
+  check(issues.join(" · ").length<=2000,"Keep the total issue descriptions within 2,000 characters.");
+
+  if(disposition==="sale"){
+    fields["Service Issues"]=issues.join(" · ");
+    db.prepare("UPDATE inventory_units SET source_fields=?,updated_at=unixepoch() WHERE token=?").run(JSON.stringify(fields),token);
+    administrativeAudit(actor.id,"Inventory","Record issues for sale",token,{issues:before},{location,issues},"Keep available for sale");
+    return;
+  }
+
+  const id="SVC-"+randomUUID().replaceAll("-","").slice(0,20).toUpperCase();
+  const date=dateToday();
+  const device=inventoryDevice(laptop);
+  db.prepare("INSERT INTO workspace_service_jobs VALUES(?,'Internal Service','Received',?,?,?,1,?)")
+    .run(id,deviceId,JSON.stringify(device),JSON.stringify({date,location}),actor.id);
+  assignDocumentReference("service",id,"SVC");
+  record(id,randomUUID(),actor,{action:"receive",status:"Received",detail:{date,location,inventoryDisposition:"Service"},
+    issues:issues.map(problem=>({problem,repair:"",parts:""}))});
+  if(Object.hasOwn(fields,"Service Issues")){
+    delete fields["Service Issues"];
+    db.prepare("UPDATE inventory_units SET source_fields=? WHERE token=?").run(JSON.stringify(fields),token);
+  }
+  updateInternal(token,"Service");
+  return id;
+}
+
 function updateInternal(token: string, status: string, detail?: Values, receivingLocation?:string) {
   const db = staffDb();
-  const laptop = db.prepare("SELECT token,serial,status,location,source_fields FROM inventory_units WHERE token=?").get(token) as Laptop | undefined;
+  const laptop = inventoryLaptop(token);
   check(laptop && ["On hand","Service","Inspection Pending","Pending QC","Unverified","Outside Service"].includes(laptop.status),
     "The inventory laptop is unavailable or its custody changed.");
   const fields = fieldsFor(laptop);
@@ -433,8 +600,9 @@ function updateInternal(token: string, status: string, detail?: Values, receivin
     check(!db.prepare("SELECT 1 FROM inventory_units WHERE token<>? AND serial=? COLLATE NOCASE AND status IS NOT 'Receipt voided'").get(token,serial),
       "That serial number belongs to another inventory laptop.");
   }
-  db.prepare("UPDATE inventory_units SET status=?,serial=?,source_fields=?,location=?,updated_at=unixepoch() WHERE token=?")
-    .run(status,serial,JSON.stringify(fields),receivingLocation ?? laptop.location,token);
+  db.prepare("UPDATE inventory_units SET status=?,serial=?,source_fields=?,remarks=?,location=?,updated_at=unixepoch() WHERE token=?")
+    .run(status,serial,JSON.stringify(cleanLaptopRemarkFields(fields,status==="On hand")),
+      cleanLaptopRemarks(laptop.remarks,status==="On hand"),receivingLocation ?? laptop.location,token);
   if (status === "On hand" && saleTableExists("workspace_inspection_tasks")) {
     db.prepare("UPDATE workspace_inspection_tasks SET status='Completed' WHERE token=?").run(token);
   }
@@ -444,14 +612,14 @@ function updateInternal(token: string, status: string, detail?: Values, receivin
 }
 
 function inventoryLaptop(token:string) {
-  return staffDb().prepare("SELECT token,serial,status,location,source_fields FROM inventory_units WHERE token=?").get(token) as Laptop | undefined;
+  return staffDb().prepare("SELECT token,serial,status,location,source_fields,remarks,updated_at FROM inventory_units WHERE token=?").get(token) as Laptop | undefined;
 }
 
 export function currentInternalSpecs(job: Job): Values {
   if (job.kind !== "Internal Service" || !job.device.token) return {};
   const laptop = inventoryLaptop(job.device.token);
   if (!laptop) return {};
-  return fieldsFor(laptop);
+  return {...fieldsFor(laptop),serial:laptop.serial};
 }
 
 function rows(form: FormData, name: string, max = 30) {
@@ -462,23 +630,51 @@ function rows(form: FormData, name: string, max = 30) {
 
 export function serviceIssues(job:Job, events:ServiceEvent[]): ServiceIssue[] {
   const issues = new Map<string,ServiceIssue>();
+  const removedIds = new Set<string>();
+  const removedProblems = new Set<string>();
   const reported = job.intake.stockReceipt ? stockInServiceTask : job.intake.problem;
-  if (reported) issues.set("reported",{id:"reported",problem:reported,outcome:"Pending"});
+  if (reported&&!chennaiOriginNote.test(reported.trim())) issues.set("reported",{id:"reported",problem:reported,outcome:"Pending"});
   for (const event of effectiveEvents(events)) {
+    const removed=new Set(event.removedIssues?.map(issueTextKey));
+    for(const key of removed)removedProblems.add(key);
+    for(const [id,issue] of issues)if(removed.has(issueTextKey(issue.problem))){
+      issues.delete(id);
+      removedIds.add(id);
+    }
     for (const [index,entry] of (event.issues ?? []).entries()) {
+      if(chennaiOriginNote.test(entry.problem.trim())||job.intake.stockReceipt&&pendingInstallationNote.test(entry.problem.trim()))continue;
       const duplicate = [...issues.values()].some((issue) => issue.problem.trim().toLowerCase() === entry.problem.trim().toLowerCase());
       if (!duplicate) {
         const id = `${event.id}:${index}`;
         issues.set(id,{id,problem:entry.problem,outcome:"Pending"});
       }
     }
-    for (const update of event.issueUpdates ?? []) issues.set(update.id,{...update,problem:issues.get(update.id)?.problem ?? update.problem});
+    for (const update of event.issueUpdates ?? []) {
+      if(!removedIds.has(update.id)&&!chennaiOriginNote.test(update.problem.trim()))issues.set(update.id,{...update,problem:issues.get(update.id)?.problem ?? update.problem});
+    }
+
+  }
+  if(job.kind==="Internal Service"&&job.status==="QC Pending"&&job.device.token){
+    const laptop=inventoryLaptop(job.device.token);
+    if(laptop){
+      const known=new Set([...issues.values()].map(issue=>issueTextKey(issue.problem)));
+      const pending=[...openServiceNotes(laptop.remarks),...splitIssueNotes(fieldsFor(laptop)["Service Issues"]),
+        ...pendingTransferIssues(laptop.token)];
+      for(const problem of pending){
+        const key=issueTextKey(problem);
+        if(!key||known.has(key)||removedProblems.has(key)||qcPendingNote.test(problem)||
+          pendingInstallationNote.test(problem)||chennaiOriginNote.test(problem))continue;
+        const id="inventory:"+key;
+        issues.set(id,{id,problem,outcome:"Pending"});
+        known.add(key);
+      }
+    }
   }
   return [...issues.values()];
 }
 
-export function pendingServiceIssues(jobs:Job[]) {
-  if (!jobs.length) return new Map<string,ServiceIssue[]>();
+function serviceEventsByJob(jobs:Job[]) {
+  if (!jobs.length) return new Map<string,ServiceEvent[]>();
   const eventsByJob = new Map<string,ServiceEvent[]>();
   const rows = staffDb().prepare(`
     SELECT job_id,payload FROM workspace_service_events
@@ -489,10 +685,49 @@ export function pendingServiceIssues(jobs:Job[]) {
     events.push(JSON.parse(payload) as ServiceEvent);
     eventsByJob.set(job_id,events);
   }
-  return new Map(jobs.map(job=>[job.id,serviceIssues(job,eventsByJob.get(job.id) ?? []).filter(issue=>issue.outcome!=="Done")]));
+  return eventsByJob;
 }
 
-function issueUpdates(form:FormData, current:ServiceIssue[], request:string): ServiceIssue[] {
+export function pendingServiceIssues(jobs:Job[]) {
+  const events=serviceEventsByJob(jobs);
+  return new Map(jobs.map(job=>[job.id,serviceIssues(job,events.get(job.id) ?? []).filter(issue=>issue.outcome!=="Done")]));
+
+}
+
+export function serviceMoveIssueSuggestions(tokens:string[],location:string) {
+  const laptops=staffDb().prepare(`
+    SELECT token,status,remarks FROM inventory_units
+    WHERE token IN (SELECT value FROM json_each(?)) AND location=?
+      AND status IN ('On hand','Service','Inspection Pending','Pending QC','Unverified','Outside Service')
+  `).all(JSON.stringify(tokens),location) as {token:string;status:string;remarks:string}[];
+  if(!laptops.length)return [];
+  const selected=new Set(laptops.map(laptop=>laptop.token));
+  const jobs=listServiceJobs().filter(job=>job.kind==="Internal Service"&&job.status!=="Service Done"&&
+    job.intake.location===location&&job.device.token&&selected.has(job.device.token));
+  const current=pendingServiceIssues(jobs);
+  const byToken=new Map(jobs.map(job=>[job.device.token,job]));
+  const suggestions=new Map<string,{issue:string;tokens:string[]}>();
+  for(const laptop of laptops){
+    const job=byToken.get(laptop.token);
+    const outside=laptop.status==="Outside Service"||location==="Other";
+    const status=!outside&&(laptop.status==="Pending QC"||job?.status==="QC Pending")?"QC Pending":
+      laptop.status==="Inspection Pending"?"Inspection Pending":"";
+    const notes=job ? (current.get(job.id) ?? []).map(issue=>issue.problem)
+      : [...pendingTransferIssues(laptop.token),...(laptop.status==="Service"?openServiceNotes(laptop.remarks):[])];
+    for(const issue of [status,...notes].map(note=>outside?serviceDisplayNote({kind:"Internal Service",status:"Outside Service"},note):note)){
+      const description=issue.trim();
+      if(!description||description.length>1000||pendingInstallationNote.test(description)||chennaiOriginNote.test(description)||
+        laptop.status==="On hand"&&qcPendingNote.test(description))continue;
+      const key=description.toLowerCase();
+      const entry=suggestions.get(key) ?? {issue:description,tokens:[]};
+      if(!entry.tokens.includes(laptop.token))entry.tokens.push(laptop.token);
+      suggestions.set(key,entry);
+    }
+  }
+  return [...suggestions.values()];
+}
+
+function issueUpdates(form:FormData, current:ServiceIssue[], request:string, serviceDoneBy?:string): ServiceIssue[] {
   const ids = rows(form,"issueId",150);
   const problems = rows(form,"issueProblem",150);
   const outcomes = rows(form,"issueOutcome",150);
@@ -506,8 +741,9 @@ function issueUpdates(form:FormData, current:ServiceIssue[], request:string): Se
     const problem = saved?.problem ?? problems[index];
     const key = id || `${request}:${index}`;
     check((!id || saved) && !unique.has(key) && outcome && problem && problem.length <= 3000,"Enter a description and an outcome for each issue.");
-    const workedBy = performers[index] ?? saved?.workedBy ?? "";
-    if (outcome === "Done" && performers.length) check(workedBy.trim() && notes[index]?.trim(),"Enter who resolved the issue and what they did.");
+    const unchanged=saved?.outcome===outcome&&saved?.notes===(notes[index]??"");
+    const workedBy=performers[index] ?? (unchanged?saved?.workedBy:serviceDoneBy) ?? saved?.workedBy ?? serviceDoneBy ?? "";
+    if (outcome === "Done" && (performers.length||serviceDoneBy)) check(workedBy.trim() && notes[index]?.trim(),"Enter who resolved the issue and what they did.");
     unique.add(key);
     return {id:key,problem,outcome,notes:notes[index] ?? "",workedBy};
   });
@@ -532,7 +768,7 @@ function changeLaptopParts(actor: Actor, job: Job, form: FormData, detail: Value
   const db = staffDb();
   const recipient = inventoryLaptop(job.device.token!);
   check(recipient && transferLocation(recipient.location) === job.intake.location &&
-    ["Service","Inspection Pending"].includes(recipient.status),"The service laptop’s inventory status or location changed.");
+    ["Service","Inspection Pending","Pending QC"].includes(recipient.status),"The service laptop’s inventory status or location changed.");
   const specifications = fieldsFor(recipient);
   const donors = new Map<string,{laptop:Laptop;fields:Values;id:string;openStatus?:string; scrap?:boolean;changes:LaptopPartChange[]}>();
   const seen = new Set<string>();
@@ -644,6 +880,48 @@ function components(form: FormData, customer: boolean): Component[] {
   });
 }
 
+function qcComponentSpecs(job:Job,parts:Component[],detail:Values) {
+  if (!parts.length) return;
+  const inventory = new Map(quantityProducts().map(product=>[product.id,product]));
+  const previous = currentInternalSpecs(job);
+  const next = {...previous};
+  const installed = new Map<string,number>();
+  const removedParts = new Set<string>();
+  const installedParts = new Set<string>();
+  // Remove old parts first so a replacement can change the RAM generation.
+  const movements = [...parts.filter(part=>part.action!=="Installed"),...parts.filter(part=>part.action==="Installed")];
+  for (const movement of movements) {
+    const product=inventory.get(movement.product);
+    check(product && (product.category==="RAM" || product.category==="SSD"),"Choose a RAM or SSD inventory item for each QC movement.");
+    const part=product.category;
+    const specs=salePartSpecifications(product);
+    const capacity=componentCapacity(specs.Capacity)*movement.quantity;
+    const value=next[part] ?? "";
+    const before=/^(?:no|removed|—)$/i.test(value.trim()) ? "" : value;
+    const current=componentCapacity(before);
+    const currentType=part==="RAM"?ramGeneration(before):"";
+    const partType=part==="RAM"?ramGeneration(specs["RAM Type"]):"";
+    const installing=movement.action==="Installed";
+    check(capacity && laptopPartCompatible(part,specs),"Choose a laptop component with a recorded capacity.");
+    check(knownComponentCapacity(before),`Verify the laptop’s current ${part} capacity before recording a movement.`);
+    check(!currentType || !partType || currentType===partType || current===0,"The chosen RAM generation does not match the installed RAM.");
+    check(installing || current>=capacity,`The removed ${part} exceeds the laptop’s installed capacity.`);
+    if (installing) {
+      check(!current||installedParts.has(part),`Remove the installed ${part} before adding its replacement.`);
+      installedParts.add(part);
+      const quantity=(installed.get(product.id) ?? 0)+movement.quantity;
+      check((product.balances[job.intake.location] ?? 0)>=quantity,`Insufficient usable stock for ${product.id} at this location.`);
+      installed.set(product.id,quantity);
+    } else {
+      removedParts.add(part);
+    }
+    next[part]=installedCapacity(current+(installing?capacity:-capacity),currentType || partType) || "None";
+    detail[part]=next[part];
+    detail["Previous "+part]=previous[part] ?? "";
+  }
+  for(const part of removedParts)check(installedParts.has(part),`Select the replacement ${part} to install.`);
+}
+
 function payments(form: FormData, location: string, refund = false, actor?:Actor): Payment[] {
   const accounts = new Map(salePaymentAccounts().filter((entry)=>accountAvailableTo(entry,location,actor)).map((entry) => [entry.id,entry]));
   const amounts = rows(form,"payAmount");
@@ -664,7 +942,7 @@ export function effectiveEvents(events: ServiceEvent[]) {
       continue;
     }
     const target = event.target && effective.get(event.target);
-    if (target) effective.set(target.id,{ ...target,detail:{ ...target.detail,...event.changes },issues:event.issues ?? target.issues,issueUpdates:event.issueUpdates ?? target.issueUpdates,components:event.components ?? target.components,payments:event.payments ?? target.payments });
+    if (target&&target.action!=="qc-reversed") effective.set(target.id,{ ...target,detail:{ ...target.detail,...event.changes },issues:event.issues ?? target.issues,issueUpdates:event.issueUpdates ?? target.issueUpdates,components:event.components ?? target.components,payments:event.payments ?? target.payments });
   }
   return [...effective.values()];
 }
@@ -705,10 +983,10 @@ function applyStock(location: string, request: string, next: Component[], previo
 function authorize(actor: Actor, op: Operation | "correct") {
   if (actor.role === owner) return;
   check(canViewWorkspaceService(actor),"Workspace service access is required.");
-  const configured=actor.roleId?rolePolicy(actor.roleId):undefined;
+  const configured=workspacePolicy(actor);
   if(configured) {
     const permission=op==="approve"?"Approve":op==="pay"||op==="deliver"||op==="qc"?"Confirm":"Edit";
-    check(hasWorkspacePermission(actor,"Service & QC",permission),"Your role cannot perform this action.");
+    check(hasWorkspacePermission(actor,"Service & QC",permission),"Your account does not have permission for this action.");
     if(op==="correct")check(hasWorkspacePermission(actor,"Sensitive","Historical Transaction Corrections"),"Historical correction access is required.");
     if(op==="pay"||op==="bill")check(hasWorkspacePermission(actor,"Sensitive","Finance & Account Balances"),"Finance access is required.");
     return;
@@ -720,7 +998,7 @@ function authorize(actor: Actor, op: Operation | "correct") {
     "BLR Store Staff": ["queue","approve","ready","bill","pay","deliver"],
     "Chennai Store Staff": ["queue","approve","ready","bill","pay","deliver"],
   };
-  check(op !== "correct" && (restrictions[actor.role]?.includes(op) ?? actor.role === "Inventory Manager"), "Your role cannot perform this action.");
+  check(op !== "correct" && (restrictions[actor.role]?.includes(op) ?? actor.role === "Inventory Manager"), "Your account does not have permission for this action.");
 }
 
 export function serviceReturnLocations(actor:Actor) {
@@ -728,9 +1006,78 @@ export function serviceReturnLocations(actor:Actor) {
     transferLocation(site)!=="Other" && canUseLocation(actor,site));
 }
 
+function jobOperations(job:Job,events?:ServiceEvent[]) {
+  const operations=allowedOperations(job.kind,job.status);
+  if(job.kind!=="Internal Service"||job.status!=="QC Pending")return operations;
+  const history=events??serviceJob(job.id)?.events??[];
+  if(serviceIssues(job,history).some(issue=>issue.outcome!=="Done"&&!qcPendingNote.test(issue.problem)))operations.unshift("complete");
+  return operations;
+}
+
 export function serviceOperations(actor: Actor, job: Job) {
-  return allowedOperations(job.kind,job.status).filter((op) => {
+  return jobOperations(job).filter((op) => {
     try { authorize(actor,op); return true; } catch { return false; }
+  });
+}
+
+export function canCorrectService(actor:Actor) {
+  try { authorize(actor,"correct"); return true; } catch { return false; }
+}
+
+export function canCompleteInventoryQC(actor:Actor,location:string) {
+  try {
+    authorize(actor,"qc");
+    return serviceReturnLocations(actor).includes(location);
+  } catch {
+    return false;
+  }
+}
+
+export function canFinishInventoryService(actor:Actor,location:string) {
+  try {
+    authorize(actor,"complete");
+    return canCompleteInventoryQC(actor,location);
+  } catch {
+    return false;
+  }
+}
+
+export function openInventoryServiceCompletion(actor:Actor,token:string) {
+  return transact(()=>{
+    const laptop=inventoryLaptop(token);
+    const location=transferLocation(laptop?.location);
+    check(laptop&&location&&canFinishInventoryService(actor,location),"This laptop is unavailable for service completion at your assigned locations.");
+    const existing=initialize().prepare(`SELECT id FROM workspace_service_jobs WHERE device_id=?
+      AND status NOT IN ('Delivered','Returned Without Repair','Deleted','Service Done')`).get(`token:${laptop.token.toLowerCase()}`);
+    if(existing) {
+      const saved=serviceJob(String(existing.id));
+      check(saved?.job.kind==="Internal Service"&&serviceOperations(actor,saved.job).includes("complete"),"Finish the current service stage before completing this job.");
+      return saved.job.id;
+    }
+    const fields=fieldsFor(laptop);
+    const issues=tokenIssueEditor({token:laptop.token,remarks:laptop.remarks??"",fields,status:laptop.status,site:location},true).issues;
+    check(["Service","Inspection Pending","Pending QC"].includes(laptop.status)||fields.Condition==="Service"&&laptop.status==="On hand",
+      "Move the laptop to service before completing work.");
+    check(issues.length,"Record the laptop's service issues before completing work.");
+    return reportInventoryIssues(actor,laptop.token,location,issues,"service")!;
+  });
+}
+
+export function openInventoryQC(actor:Actor,token:string) {
+  return transact(()=>{
+    const laptop=inventoryLaptop(token);
+    const location=transferLocation(laptop?.location);
+    check(laptop?.status==="Pending QC"&&location&&canCompleteInventoryQC(actor,location),
+      "This laptop is unavailable for QC at your assigned locations.");
+    const db=initialize();
+    const existing=db.prepare(`SELECT id,kind,status FROM workspace_service_jobs WHERE device_id=?
+      AND status NOT IN ('Delivered','Returned Without Repair','Deleted')
+      AND NOT(kind='Internal Service' AND status='Service Done')`).get(`token:${laptop.token.toLowerCase()}`);
+    if(existing) {
+      check(existing.kind==="Internal Service"&&existing.status==="QC Pending","Finish the laptop’s current service stage before recording QC.");
+      return String(existing.id);
+    }
+    return createPendingQCJob(actor,laptop,{date:dateToday(),location});
   });
 }
 
@@ -756,7 +1103,7 @@ export function changeService(actor: Actor, jobId: string, operation: Operation 
     if (operation === "correct") {
       correctEvent(actor,job,events,request,form);
     } else {
-      check(allowedOperations(job.kind,status).includes(operation), "This action is unavailable at the current stage.");
+      check(jobOperations(job,events).includes(operation), "This action is unavailable at the current stage.");
       const detail = values(form,stageFields(operation,customer));
       const previous = effectiveEvents(events);
       const latest = (name: Operation) => previous.findLast((event) => event.action === name);
@@ -765,7 +1112,9 @@ export function changeService(actor: Actor, jobId: string, operation: Operation 
       let issues: Issue[] | undefined;
       let parts: Component[] | undefined;
       let laptopParts: LaptopPartChange[] | undefined;
-      let outcomes = !customer && (operation === "work" || operation === "complete") ? issueUpdates(form,serviceIssues(job,events),request) : undefined;
+      let outcomes = !customer && (operation === "work" || operation === "complete") ? issueUpdates(form,serviceIssues(job,events),request,detail.completedBy||detail.technician) : undefined;
+      if(outcomes?.length&&!detail.work)detail.work=outcomes.map(issue=>issue.notes).filter(Boolean).join(" · ");
+      let inlineQC: Values | undefined;
       let paid: Payment[] | undefined;
       let receivingLocation:string|undefined;
       switch (operation) {
@@ -829,12 +1178,31 @@ export function changeService(actor: Actor, jobId: string, operation: Operation 
           if (!customer) {
             const updated = new Map(outcomes?.map((issue) => [issue.id,issue]));
             const current = serviceIssues(job,events);
-            if (outcomes?.length || events.some((event) => event.issueUpdates?.length)) {
+            if (current.length || outcomes?.length) {
               check([...current.map((issue) => updated.get(issue.id) ?? issue),...(outcomes ?? [])].every((issue) => issue.outcome === "Done"),
                 "Save partial work under Record service. Mark every issue Done before sending the laptop to QC.");
             }
             const lastWork = previous.filter((event) => event.action === "work").map((event) => event.detail.date).sort().at(-1);
             check(!lastWork || detail.date >= lastWork,"Completion cannot precede recorded service work.");
+            if(form.get("completeWithQC")==="yes"){
+              authorize(actor,"qc");
+              const laptop=job.device.token?inventoryLaptop(job.device.token):undefined;
+              const location=transferLocation(laptop?.location);
+              check(location&&location!=="Other"&&location===transferLocation(job.intake.location),
+                "Receive the laptop back at a company location before recording QC.");
+              check(detail.date>=job.intake.date&&detail.date>=(latest("return")?.detail.date??""),"QC cannot precede receiving or return.");
+              const installation=form.get("osInstalled");
+              check(installation==="yes"||installation==="no","Select the OS Installation status.");
+              check(!job.intake.stockReceipt||installation==="yes","Mark OS Installation as Done before passing QC.");
+              inlineQC={date:detail.date,inspector:detail.completedBy,result:"Pass","OS Installation":installation==="yes"?"Done":"Pending",
+                ...values(form,serviceQcFields(job).filter(field=>field.name==="condition"||field.name==="serial"))};
+              check(inlineQC.condition,"Select the condition before passing QC.");
+              for(const item of configuredQC("Laptop")){
+                const checked=form.get("check:"+item.id)==="yes";
+                check(!item.required||checked,`Complete the required QC check: ${item.label}.`);
+                inlineQC["QC · "+item.label]=checked?"Passed":"Not checked";
+              }
+            }
             parts = components(form,false);
             laptopParts = changeLaptopParts(actor,job,form,detail);
             Object.assign(detail,values(form,internalSpecFields));
@@ -842,7 +1210,11 @@ export function changeService(actor: Actor, jobId: string, operation: Operation 
               if (internalSpecFields.some(({name}) => name === change.part)) detail[change.part] = change.after;
             }
           }
-          status = "QC Pending";
+          status = inlineQC ? "Service Done" : "QC Pending";
+          if(inlineQC){
+            for(const {name} of internalSpecFields)if(detail[name])inlineQC[name]=detail[name];
+            updateInternal(job.device.token!,"On hand",inlineQC);
+          }
           break;
         case "qc":
           if (!customer) {
@@ -861,18 +1233,26 @@ export function changeService(actor: Actor, jobId: string, operation: Operation 
           check(!job.intake.stockReceipt || detail.date >= job.intake.date,"QC cannot precede receiving.");
           check(detail.date >= (latest("complete")?.detail.date ?? (customer ? job.intake.date : "")), "QC cannot precede completion.");
           status = detail.result === "Pass" ? "Service Done" : "Under Service";
+          const installationStatus = form.get("osInstalled");
+          if (!customer && (installationStatus==="yes" || installationStatus==="no")) {
+            detail["OS Installation"] = installationStatus==="yes" ? "Done" : "Pending";
+          }
           if (!customer && job.intake.stockReceipt) {
             const installation = serviceIssues(job,events).find(issue=>issue.id==="reported");
-            if (installation && installation.outcome!=="Done") {
-              const installed = form.get("osInstalled")==="yes";
+            if (installation?.outcome!=="Done") {
+              const installed = installationStatus==="yes";
               check(detail.result!=="Pass" || installed,"Mark OS Installation as Done before passing QC.");
-              if (installed) outcomes=[{...installation,outcome:"Done",workedBy:detail.inspector}];
+              if (detail.result==="Pass" && installed && installation) outcomes=[{...installation,outcome:"Done",workedBy:detail.inspector}];
             }
           }
-          if (!customer && detail.result === "Pass") {
-            Object.assign(detail,values(form,serviceQcFields(job)));
-            check(detail.condition,"Select the condition before passing QC.");
-            updateInternal(job.device.token!,"On hand",detail);
+          if (!customer) {
+            parts=components(form,false);
+            qcComponentSpecs(job,parts,detail);
+            if (detail.result === "Pass") {
+              Object.assign(detail,values(form,serviceQcFields(job).filter(field=>field.name!=="RAM"&&field.name!=="SSD")));
+              check(detail.condition,"Select the condition before passing QC.");
+              updateInternal(job.device.token!,"On hand",detail);
+            }
           }
           break;
         case "ready":
@@ -903,9 +1283,10 @@ export function changeService(actor: Actor, jobId: string, operation: Operation 
       }
       if (!customer && status !== job.status && status !== "Service Done") {
         const inventoryStatus = status === "Inspection Pending" ? status : status === "QC Pending" ? "Pending QC" : status === "Outside Service" ? status : "Service";
-        updateInternal(job.device.token!,inventoryStatus,undefined,receivingLocation);
+        updateInternal(job.device.token!,inventoryStatus,operation==="qc"?detail:undefined,receivingLocation);
       }
-      record(jobId,request,actor,{ action:operation,status,detail,issues,issueUpdates:outcomes,components:parts,laptopParts,payments:paid });
+      record(jobId,request,actor,{ action:operation,status:inlineQC?"QC Pending":status,detail,issues,issueUpdates:outcomes,components:parts,laptopParts,payments:paid });
+      if(inlineQC)record(jobId,randomUUID(),actor,{action:"qc",status,detail:inlineQC,completionId:request});
       if (parts?.length) applyStock(job.intake.location,request,parts);
     }
     db.prepare("UPDATE workspace_service_jobs SET version=version+1,status=? WHERE id=?").run(status,jobId);
@@ -913,9 +1294,9 @@ export function changeService(actor: Actor, jobId: string, operation: Operation 
 }
 
 function correctEvent(actor: Actor, job: Job, events: ServiceEvent[], request: string, form: FormData) {
-  const target = effectiveEvents(events).find((event) => event.id === text(form,"target"));
+  const target = effectiveEvents(events).find((event) => event.id === text(form,"target")&&event.action!=="qc-reversed");
   const reason = text(form,"correctionReason");
-  check(target && reason,"Select an entry and give a reason for the correction.");
+  check(target && target.action!=="move" && reason,"Select an editable entry and give a reason for the correction.");
   const customer = job.kind !== "Internal Service";
   const changes = values(form,correctionFields(target.action,customer));
   const externalDetails = target.action === "receive" && job.kind === "External Customer Service" ? values(form,externalFields) : undefined;
@@ -982,15 +1363,33 @@ export function deleteServiceJob(actor:Actor,id:string,form:FormData) {
     check(saved,"Service job not found.");
     const {job,events} = saved;
     if (job.status === "Deleted") return;
+    check(text(form,"version") === String(job.version),"This job changed. Reload it before deleting.");
+    const qc=effectiveEvents(events).findLast(event=>event.action==="qc");
+    if(job.kind==="Internal Service"&&job.status==="Service Done"&&qc?.detail.result==="Pass"){
+      const unit=job.device.token?inventoryLaptop(job.device.token):undefined;
+      const recordedAt=Math.floor(qc.at/1000);
+      check(unit?.status==="On hand"&&transferLocation(unit.location)===transferLocation(job.intake.location)&&
+        Number(unit.updated_at)>=recordedAt-1&&Number(unit.updated_at)<=recordedAt,
+        "The laptop changed after QC. Review its current inventory record before reversing QC.");
+      const db=staffDb();
+      const original=events.find(event=>event.id===qc.id)!;
+      const reversed:ServiceEvent={...original,action:"qc-reversed",status:"QC Pending",
+        detail:{...original.detail,reversalReason:reason},issueUpdates:undefined};
+      db.prepare("UPDATE workspace_service_events SET payload=? WHERE id=? AND job_id=?").run(JSON.stringify(reversed),qc.id,id);
+      updateInternal(unit.token,"Pending QC");
+      db.prepare("UPDATE workspace_service_jobs SET status='QC Pending',version=version+1 WHERE id=?").run(id);
+      administrativeAudit(actor.id,"Service & QC","Reverse QC completion",id,
+        {status:"Service Done",qc,condition:fieldsFor(unit).Condition},{status:"QC Pending",condition:"Service"},reason);
+      return "qc" as const;
+    }
     check(!job.intake.stockReceipt || job.status==="Service Done","Complete this Stock IN service job or delete its receipt before service work begins.");
     check(!saleTableExists("workspace_component_moves") || !staffDb().prepare(
       "SELECT 1 FROM workspace_component_moves WHERE state='posted' AND json_extract(input,'$.job')=?"
     ).get(id),"Reverse the linked component movements before deleting this service job.");
-    check(text(form,"version") === String(job.version),"This job changed. Reload it before deleting.");
     const internal = job.kind === "Internal Service";
     const closed = internal ? job.status === "Service Done" : ["Delivered","Returned Without Repair"].includes(job.status);
     const db = staffDb();
-    check(!events.some((event) => event.laptopParts?.length) && !db.prepare(`
+    check(!events.some((event) => event.laptopParts?.length || event.action==="qc"&&event.components?.length) && !db.prepare(`
       SELECT 1 FROM workspace_service_stock s JOIN workspace_service_events e ON e.id=s.event_id WHERE e.job_id=?
     `).get(id),"This service job has linked parts or stock activity. Resolve those changes before deleting.");
     if (!closed) {

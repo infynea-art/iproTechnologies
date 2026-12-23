@@ -13,18 +13,18 @@ export function ReceiptItemRows({identifiers,item,category,quantity,actions,deta
       <td role="cell" data-label="Token / Product ID">{identifiers}</td>
       <td role="cell" data-label="Item & specifications">
         {item}
-        <button type="button" className="receipt-item-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}>
+        {details&&<button type="button" className="receipt-item-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}>
           {open ? "Hide item details" : "More item details"}
-        </button>
+        </button>}
       </td>
       <td role="cell" data-label="Category">{category}</td>
       <td role="cell" data-label="Quantity">{quantity}</td>
       <td role="cell" data-label="Actions">{actions}</td>
     </tr>
-    <tr role="row" className="receipt-expanded-row" hidden={!open}>
+    {details&&<tr role="row" className="receipt-expanded-row" hidden={!open}>
       <td role="cell" colSpan={5} data-spanning>
         <div id={id} className="stock-operation-item-details">{details}</div>
       </td>
-    </tr>
+    </tr>}
   </>;
 }

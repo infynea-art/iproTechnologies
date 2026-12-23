@@ -1,5 +1,9 @@
 "use client";
 
+import { AmountInput } from "@/app/components/amount-input";
+
+import { useUnsavedEntry } from "@/app/admin/unsaved-entry";
+
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DateInput } from "@/app/components/date-input";
 import { StoreIcon } from "@/app/store-icon";
@@ -31,6 +35,7 @@ type Props = {
 
 export function ReplacementForm({children,initialMode,location,handledBy,saleTotal,original,imported,version,request,today,laptops,upgrades,accounts,reasons}:Props) {
   const [state, action, pending] = useActionState(settleReplacement,{});
+  const markUnsaved=useUnsavedEntry();
   const [mode,setMode] = useState(initialMode);
   const [reason,setReason]=useState("");
   const [reviewing,setReviewing] = useState(false);
@@ -72,7 +77,7 @@ export function ReplacementForm({children,initialMode,location,handledBy,saleTot
     setReviewing(false);
   }
 
-  return <form action={action} className="replacement-workflow" onChange={() => setReviewing(false)} onSubmit={(event) => {
+  return <form action={action} className="replacement-workflow" onChange={() => {setReviewing(false);markUnsaved();}} onSubmit={(event) => {
     if (!reviewing) event.preventDefault();
   }}>
     <fieldset className="replacement-modes" aria-label="Resolution">
@@ -105,10 +110,10 @@ export function ReplacementForm({children,initialMode,location,handledBy,saleTot
       {imported && <>
         <input type="hidden" name="imported" value={imported.key}/>
         {imported.total === null ? <label className="admin-field">Original sale price
-          <input name="originalTotal" type="number" min="0.01" max="99999999.99" step="0.01" required value={originalTotal} onChange={(event) => setOriginalTotal(event.target.value)}/>
+          <AmountInput name="originalTotal" min="0.01" max="99999999.99" required value={originalTotal} onValueChange={setOriginalTotal}/>
         </label> : <p>Original sale price {currency.format(imported.total/100)}</p>}
         <label className="admin-field">Amount the customer actually paid
-          <input name="originalPaid" type="number" min="0" max={((originalPrice ?? 0)/100).toFixed(2)} step="0.01" required value={originalPaid} onChange={(event) => setOriginalPaid(event.target.value)}/>
+          <AmountInput name="originalPaid" min="0" max={((originalPrice ?? 0)/100).toFixed(2)} required value={originalPaid} onValueChange={setOriginalPaid}/>
         </label>
       </>}
     </section>
@@ -181,7 +186,7 @@ export function ReplacementForm({children,initialMode,location,handledBy,saleTot
       {selectedLaptop && <div className="replacement-device">
         <StoreIcon name="history"/><div><small>Token {selectedLaptop.token}</small><strong>{selectedLaptop.label}</strong></div>
       </div>}
-      <label className="admin-field">New selling price (₹)<input name="price" required inputMode="decimal" pattern="[0-9]{1,8}([.][0-9]{1,2})?" value={price} onChange={(event) => setPrice(event.target.value)}/></label>
+      <label className="admin-field">New selling price (₹)<AmountInput name="price" required min={0} max={99999999.99} value={price} onValueChange={setPrice}/></label>
       <div className="replacement-grid">
         {(["RAM","SSD"] as const).map((category) => <div className="replacement-upgrade" key={category}>
           <label className="admin-field">Installed {category} upgrade<select name={category} value={components[category].id} onChange={(event) => {
@@ -192,8 +197,7 @@ export function ReplacementForm({children,initialMode,location,handledBy,saleTot
             {upgrades.filter((item) => item.category === category).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select></label>
           {components[category].id && <label className="admin-field">{category} upgrade price
-            <input name={category+"Price"} required inputMode="decimal" pattern="[0-9]{1,8}([.][0-9]{1,2})?" value={components[category].price} onChange={(event) => {
-              const amount = event.target.value;
+            <AmountInput name={category+"Price"} required min={0} max={99999999.99} value={components[category].price} onValueChange={amount => {
               setComponents((items) => ({...items,[category]:{...items[category],price:amount}}));
             }}/>
           </label>}

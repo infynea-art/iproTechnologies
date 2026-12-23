@@ -2,6 +2,10 @@ type Values=Record<string,unknown>;
 type Pair=[string,string];
 export type DisplayPayment={account:string;amount:string};
 const text=(value:unknown)=>typeof value==="string"||typeof value==="number"?String(value).trim():"";
+export function transportMethodLabel(method:string|null|undefined) {
+  const label=method?.trim() ?? "";
+  return /^employee$/i.test(label)?"Staff":label;
+}
 export const amountLabel=(value:unknown)=>{
   const number=text(value).replace(/[₹,\s]/g,"");
   return /^\d+(\.\d{1,2})?$/.test(number)?new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",minimumFractionDigits:0,maximumFractionDigits:2}).format(Number(number)):"";

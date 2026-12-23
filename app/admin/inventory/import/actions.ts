@@ -1,5 +1,7 @@
 "use server";
 
+import { capturePriceListChanges } from "@/lib/price-list";
+
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -11,6 +13,8 @@ export async function approveImport(form: FormData) {
   const result = approveInventoryImport((await cookies()).get("ipro_workspace")?.value ?? "", batchId);
   if (result === "denied") redirect("/admin/login");
   if (result === "approved") {
+    capturePriceListChanges();
+    revalidatePath("/admin/price-list");
     revalidatePath("/admin/inventory");
     revalidatePath("/");
   }

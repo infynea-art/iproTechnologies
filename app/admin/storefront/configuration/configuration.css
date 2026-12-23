@@ -1,0 +1,21 @@
+.storefront-configuration{width:100%;padding:clamp(.9rem,2.5vw,1.7rem);color:#181818;background:#fff;border:1px solid #e2e2e2;border-radius:1rem}
+.storefront-configuration-bar,.storefront-configuration-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem 1rem;font-size:.85rem}
+.storefront-configuration-bar{justify-content:space-between}
+.storefront-configuration>header,.storefront-configuration-media{padding-bottom:1rem;border-bottom:1px solid #e4e4e4}
+.storefront-configuration-media,.storefront-configuration-specs,.storefront-configuration>footer{padding-top:1rem}
+.storefront-configuration-media h2,.storefront-configuration-specs h1{font-size:1rem;margin:0 0 .65rem}
+.storefront-configuration-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55rem}
+.storefront-configuration-tile{overflow:hidden;border:1px solid #e2e2e2;border-radius:.5rem}
+.storefront-configuration-preview{position:relative;display:grid;place-items:center;min-height:clamp(5rem,11vw,10rem);background:#f8f8f8;color:#555;font-size:1.5rem}
+.storefront-configuration-preview img{object-fit:contain}
+.storefront-configuration-preview .store-page-icon{width:1.75rem;height:1.75rem}
+.storefront-configuration-caption{display:flex;align-items:center;justify-content:space-between;gap:.3rem;padding:.4rem .55rem;font-size:.8rem}
+.storefront-configuration-caption label{display:flex;align-items:center;gap:.25rem}
+.storefront-configuration-caption .store-page-icon{width:.9rem;height:.9rem}
+.storefront-configuration-tools{margin-top:.6rem}
+.storefront-configuration-tools button{appearance:none;background:none;border:0;color:inherit;padding:0;cursor:pointer}
+.storefront-configuration-media form:not(:has(input:checked)) button[value="selected"]{display:none}
+.storefront-configuration-specs ul{display:grid;gap:.5rem;margin:.9rem 0;padding:0;list-style:none}
+.storefront-configuration-offer{margin:.8rem 0 1rem;font-size:1.1rem}
+.storefront-configuration>footer{border-top:1px solid #e4e4e4}
+@media(max-width:600px){.storefront-configuration-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}}

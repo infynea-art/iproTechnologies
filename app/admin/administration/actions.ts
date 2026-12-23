@@ -13,8 +13,11 @@ import { promisify } from "node:util";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { readAdminSession } from "@/app/admin/session";
-import { changeEmployeeStatus,createBackup,decideApproval,saveApprovalRule,saveEmployee,saveLocation,saveMasterValue,saveQCCheck,saveRole,saveSettings } from "@/lib/workspace-administration";
+import { changeEmployeeStatus,createBackup,decideApproval,saveApprovalRule,saveEmployee,saveEmployeeAccess,saveLocation,saveMasterValue,saveQCCheck,saveSettings } from "@/lib/workspace-administration";
 import { administrativeAudit,hasWorkspacePermission } from "@/lib/workspace-policy.mjs";
+
+import { saveEmployeeSubmenus } from "@/lib/employee-navigation";
+import { saveEmployeeLedgerAccess } from "@/lib/payment-ledger-access";
 
 const run=promisify(execFile);
 
@@ -27,11 +30,10 @@ export async function saveAdministration(form:FormData) {
   let saved=false;
   switch(section) {
     case "employees":
-      saved=["activate","deactivate","sessions"].includes(operation)
+      saved=operation==="submenus"?saveEmployeeSubmenus(actor,form):operation==="ledger-access"?saveEmployeeLedgerAccess(actor,form):operation==="access"?saveEmployeeAccess(actor,form):["activate","deactivate","sessions"].includes(operation)
         ? changeEmployeeStatus(actor,Number(form.get("id")),operation,String(form.get("reason")??"").trim())
         :await saveEmployee(actor,form);
       break;
-    case "roles":saved=saveRole(actor,form);break;
     case "locations":saved=saveLocation(actor,form);break;
     case "master":saved=saveMasterValue(actor,form);break;
     case "business":case "policies":case "numbering":saved=saveSettings(actor,section,form);break;

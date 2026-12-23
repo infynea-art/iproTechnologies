@@ -24,3 +24,11 @@
 .administration-centre .admin-stock-table td { overflow-wrap:anywhere; }
 .administration-cell-details { max-height:16rem; overflow:auto;white-space:pre-wrap;font:inherit; }
 .administration-centre table :is(td,th) { padding:.45rem; }
+
+.account-dialog.employee-actions-dialog { width: min(52rem, calc(100% - 1.5rem)); }
+.employee-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .65rem;
+}
+.employee-actions-grid > button { width: 100%; min-height: 2.75rem; white-space: normal; }

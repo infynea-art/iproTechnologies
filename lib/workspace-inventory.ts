@@ -1,19 +1,22 @@
-import { salePayments } from "./workspace-sales.mjs";
+import { cleanLaptopRemarks,cleanLaptopRemarkFields } from "./laptop-remarks.mjs";
+import { assignedPriceFields,laptopPriceKey,modelPrices } from "./model-prices.mjs";
+import { editTokenIssues,effectiveEvents,reportInventoryIssues } from "./workspace-service";
+import { saleSalespersonSql, salePayments } from "./workspace-sales.mjs";
 import { operationDate } from "./date-format";
 import { stockOperationReferences } from "./operation-references";
 import { recordedReceipts } from "./recorded-receipts";
 import { recordedMoves } from "./recorded-moves";
 import { recordedSales } from "./recorded-sales";
-import { activityTitle,recordHref,recordRemarks,type DisplayPayment } from "./record-display";
+import { activityTitle,recordHref,recordRemarks,transportMethodLabel,type DisplayPayment } from "./record-display";
 import { paymentDisplayLookup,recordPayments } from "./record-payments";
-import { administrativeAudit,canUseLocation,policyTable,hasWorkspacePermission,locationSettings,transactionLocationsFor } from "./workspace-policy.mjs";
+import { administrativeAudit,canUseLocation,canViewWorkspaceService,documentReferences,policyTable,hasWorkspacePermission,locationSettings,transactionLocationsFor } from "./workspace-policy.mjs";
 import { createHash } from "node:crypto";
 import { permanentDeletionScope,staffDb, transact } from "./staff-db.mjs";
 import { quantityProducts, quantitySalesByLocation } from "./quantity-receipts.mjs";
 import { stockTransferReferences,transferLocation } from "./stock-transfers.mjs";
-import { stockReceiptNumbers } from "./stock-receipt-references.mjs";
+import { stockReceiptNumbers,stockReceiptBatches,stockReceiptBatchHref } from "./stock-receipt-references.mjs";
 import { componentActions,componentMovements } from "./workspace-components";
-import { operationLabels, type ServiceEvent } from "./service-workflow";
+import { isInventoryQCSetup, pairedServiceQC, serviceAndQCLabel, serviceIssueSummary, operationLabels, serviceIssueTextError, serviceLocations, type ServiceEvent } from "./service-workflow";
 
 export const stockSites = ["Warehouse","Bangalore store","Chennai store","Other"] as const;
 export const stockColumns = [...stockSites,"In Transit","Unverified location"] as const;
@@ -59,13 +62,17 @@ export function productStockBalances(products:ProductStock[],status?:string) {
     balances[location]=quantity;
     sold.set(stock_id,balances);
   }
-  return new Map(products.map(({id,balances,faulty,reserved})=>{
+  return new Map(products.map(({id,balances,faulty,reserved,serviceHold})=>{
     const physical=Object.fromEntries([...new Set([...Object.keys(balances),...Object.keys(faulty),...Object.keys(reserved)])]
       .filter((site)=>site!=="Reserved")
       .map((site)=>[site,(balances[site]||0)+(faulty[site]||0)+(reserved[site]||0)]));
     switch(status) {
-      case "on-hand": return [id,Object.fromEntries(stockSites.slice(0,3).map((site)=>[site,balances[site]||0]))];
-      case "service": return [id,faulty];
+      case "on-hand": return [id,serviceHold?{}:Object.fromEntries(stockSites.slice(0,3).map((site)=>[site,balances[site]||0]))];
+      case "service": return [id,serviceHold?Object.fromEntries(
+        [...new Set([...Object.keys(balances),...Object.keys(faulty)])]
+          .filter(site=>site!=="Reserved"&&site!=="In Transit")
+          .map(site=>[site,(balances[site]||0)+(faulty[site]||0)])
+      ):faulty];
       case "sold": return [id,sold.get(id)??{}];
       case "transit": return [id,{"In Transit":physical["In Transit"]||0}];
       case "reserved": return [id,{Reserved:(balances.Reserved||0)+Object.values(reserved).reduce((sum,quantity)=>sum+quantity,0)}];
@@ -207,8 +214,10 @@ export function inventoryUnits(): Unit[] {
   const saleSites=new Set(transactionLocationsFor("sales",stockSites.slice(0,3)));
   const soldTokens=new Set(rows.filter(unit=>unit.status==="Sold").map(unit=>unit.token.toLowerCase()));
   const exits=soldTokens.size ? recordedStockExits(db,soldTokens) : undefined;
+  const managedPrices=modelPrices();
   return rows.map(({source_fields,product,...unit}) => {
-    const fields = readFields(source_fields);
+    const clearQC=unit.status==="On hand"||unit.status==="Sold";
+    const fields = cleanLaptopRemarkFields(readFields(source_fields),clearQC);
     const listing = parsed<{brand?:string;model?:string}>(product,{});
     const brand = fields.Brand || listing.brand || "Unverified";
     const model = fields.Model || listing.model || "Unverified";
@@ -222,15 +231,16 @@ export function inventoryUnits(): Unit[] {
       "Offer Price":fields["Offer Price"] || fields["Offer price"] || "", "Final Price":clean(unit.final_price ?? fields["Final Price"]),
       "Sale Between":unit.sale_between || fields["Sale Between"] || "", "Circle Price":clean(unit.circle_price ?? fields["Circle Price"]),
       "Circle Final Price":clean(unit.circle_final_price ?? fields["Circle Final Price"]),
+      ...assignedPriceFields(managedPrices.get(laptopPriceKey(fields))),
     };
-    return {...unit,status:retiredFaulty?"Faulty":unit.status,retiredFaulty,fields,brand,model,series,condition,processor,site,prices,saleLocation:saleSites.has(site),
+    return {...unit,remarks:cleanLaptopRemarks(unit.remarks,clearQC),status:retiredFaulty?"Faulty":unit.status,retiredFaulty,fields,brand,model,series,condition,processor,site,prices,saleLocation:saleSites.has(site),
       modelKey:slugKey([brand,series,model]), configKey:slugKey(configurationLabels.map((key) => key === "RAM Upgrade Option" ? fields[key] || fields["RAM Upgrade"] : fields[key]))};
   });
 }
 
 export const isPhysical = (unit:Unit) => unit.status !== "Sold" && !unit.retiredFaulty;
 export const isAvailable = (unit:Unit) => unit.status === "On hand" && laptopConditions.includes(unit.condition) && (unit.saleLocation??stockSites.slice(0,3).includes(unit.site as typeof stockSites[number]));
-export const isService = (unit:Unit) => isPhysical(unit) && (["Service","Outside Service","Inspection Pending"].includes(unit.status ?? "") || unit.condition === "Service" && !["Reserved","In Transit"].includes(unit.status ?? ""));
+export const isService = (unit:Unit) => isPhysical(unit) && (["Service","Outside Service","Inspection Pending","Pending QC"].includes(unit.status ?? "") || unit.condition === "Service" && !["Reserved","In Transit"].includes(unit.status ?? ""));
 export const isLiveLaptopStock = (unit:Unit) => isAvailable(unit) || isService(unit);
 export const inventoryStatuses = {
   physical:["Total Physical Stock",isPhysical],
@@ -246,6 +256,8 @@ export const inventoryStatuses = {
 } as const;
 
 export function exactLaptopMatch(unit: Unit, query: string | undefined) {
+  const token = /^token\s*#?\s*(\d+)$/i.exec(query?.trim() ?? "")?.[1];
+  if(token)return folded(unit.token)===token;
   const cleanModel = (value: string | undefined | null) => folded(value).replace(/[^a-z0-9]/g, "");
   const name = cleanModel(query);
   if (!name) return false;
@@ -263,6 +275,7 @@ export function filterUnits(units:Unit[],q:InventoryQuery) {
   const model = q.model || q.stockModel || (q.status === "on-hand" ? q.saleModel : undefined);
   const brand = q.stockBrand || q.brand;
   const search = folded(q.q).split(" ").filter(Boolean);
+  const searchedToken = /^(?:token\s*#?\s*)?(\d+)$/i.exec(q.q?.trim() ?? "")?.[1];
   const selected=(key:string,normalize:(value:string)=>string=folded)=>new Set(inventorySelections(q[key]).map(normalize));
   const locations=selected("filterLocation",value=>transferLocation(value)||value);
   const brands=selected("filterBrand"), models=selected("filterModel",value=>value);
@@ -273,7 +286,9 @@ export function filterUnits(units:Unit[],q:InventoryQuery) {
   const explicitStatuses=[q.status,q.stockStatus,...inventorySelections(q.filterAvailability)];
   const soldSelected=explicitStatuses.includes("sold") || Boolean(q.brand && !q.status && !q.stockStatus && !q.filterAvailability);
   const faultySelected=explicitStatuses.includes("faulty");
-  return units.filter((u) => (q.stockScope!=="sale-service" || isLiveLaptopStock(u) || (soldSelected && u.status==="Sold") || (faultySelected && inventoryStatuses.faulty[1](u))) &&
+  return units.filter((u) => (q.stockScope!=="sale-service" || isLiveLaptopStock(u) ||
+    (soldSelected && u.status==="Sold") || (faultySelected && inventoryStatuses.faulty[1](u)) ||
+    (searchedToken===u.token && (u.status==="Sold" || inventoryStatuses.faulty[1](u)))) &&
     (!locations.size || locations.has(u.site)) && (!models.size || models.has(u.modelKey)) &&
     (!availabilities.length || availabilities.some(predicate=>predicate(u))) &&
     matches(brands,u.brand) && matches(processors,u.processor) && matches(ram,u.fields.RAM) && matches(ssd,u.fields.SSD) && matches(conditions,u.condition) &&
@@ -282,6 +297,16 @@ export function filterUnits(units:Unit[],q:InventoryQuery) {
     && (!q.config || u.configKey === q.config) && (!q.condition || u.condition === q.condition)
     && (!location || u.site === location) && (!withinLocation || u.site === withinLocation) && (!q.processor || includes(u.processor,q.processor))
     && (!q.ram || includes(u.fields.RAM,q.ram)) && (!q.ssd || includes(u.fields.SSD,q.ssd)));
+}
+
+export function laptopInventorySearch(units:Unit[],query:InventoryQuery) {
+  const matches=filterUnits(units,query);
+  if(!query.q?.trim()||query.token||query.model||query.product||query.stockCategory||
+    query.status||query.stockStatus||query.filterAvailability)return {matches,soldSearchMatch:false};
+  const sold=filterUnits(units,{...query,status:"sold"});
+  const searchedToken=/^(?:token\s*#?\s*)?(\d+)$/i.exec(query.q.trim())?.[1];
+  const exactSold=Boolean(searchedToken&&sold.some(unit=>unit.token===searchedToken));
+  return {matches:exactSold?[]:matches.filter(unit=>unit.status!=="Sold"),soldSearchMatch:sold.length>0};
 }
 
 export function stockCounts(units:Unit[]) {
@@ -323,7 +348,7 @@ function eventMoney(paise:unknown) {
 function serviceHistoryDetails(event:ServiceEvent):Fields {
   const {detail,issues,issueUpdates}=event;
   const problems=[...(issues??[]).map(({problem,repair,parts})=>[problem,repair,parts].filter(Boolean).join(" · ")),
-    ...(issueUpdates??[]).map(({problem,outcome,notes,workedBy})=>[problem,outcome,notes,workedBy].filter(Boolean).join(" · "))];
+    ...(issueUpdates??[]).map(serviceIssueSummary)];
   return {
     ...Object.fromEntries(Object.entries(detail).map(([key,value])=>[
       key.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/^./,(letter)=>letter.toUpperCase()),value,
@@ -338,6 +363,8 @@ function legacyType(value:string) {
   if (/revers|void|cancel/i.test(value)) return "Reversal";
   if (/replac/i.test(value)) return "Replacement";
   if (/return/i.test(value)) return "Customer Return";
+  if (/qc.*pending|pending.*qc/i.test(value)) return "QC Pending";
+  if (/qc.*fail/i.test(value)) return "QC Failed";
   if (/qc/i.test(value)) return "QC Completion";
   if (/swap/i.test(value)) return "Component Swap";
   if (/remov/i.test(value)) return "Component Removal";
@@ -388,6 +415,7 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
   }
   const operationReferences = stockOperationReferences();
   const stockNumbers = stockReceiptNumbers();
+  const stockBatches=stockReceiptBatches();
   for (const kind of ["laptop","product"] as const) {
     const table = kind === "laptop" ? "workspace_laptop_receipts" : "workspace_quantity_receipts";
     if (!tables.has(table) || scope && scope.kind !== kind) continue;
@@ -406,7 +434,8 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
       const base={item,kind,href,reference,qty:kind==="laptop"?1:Number(r.quantity),...eventSpecs(snapshot)};
       const receiptEdits=corrections.filter((entry) => entry.receipt_id===r.id);
       const initial=detailHistory?receiptEdits[0]:undefined;
-      add({...base,key:`in:${id}:${item}`,date:clean(initial?.previous_date??r.received_on),at:Number(r.received_at),type:"Stock IN",to:clean(r.location),condition:clean(r.condition)||base.condition,notes:clean(initial?.previous_remarks??r.remarks),actor:clean(r.author),countsForAnalysis:!removed,details:detailHistory?(kind==="laptop"?{Graphics:snapshot.Graphics}:{...readFields(r.receipt_fields),"Health percentage":clean(r.health)}):undefined});
+      const batch=stockBatches.get(id);
+      add({...base,href:batch?stockReceiptBatchHref(batch):href,key:`in:${batch??id}:${item}`,date:clean(initial?.previous_date??r.received_on),at:Number(r.received_at),type:"Stock IN",to:clean(r.location),condition:clean(r.condition)||base.condition,notes:kind==="laptop"?cleanLaptopRemarks(clean(initial?.previous_remarks??r.remarks),true):clean(initial?.previous_remarks??r.remarks),actor:clean(r.author),countsForAnalysis:!removed,details:kind==="laptop"?{Graphics:snapshot.Graphics}:detailHistory?{...readFields(r.receipt_fields),"Health percentage":clean(r.health)}:undefined});
       if (removed) add({...base,key:`in-void:${id}:${item}`,date:timeDay(removed.deleted_at),at:Number(removed.deleted_at),type:"Stock IN Reversal",from:clean(r.location),notes:clean(removed.reason),actor:clean(removed.author)});
       for (const c of receiptEdits) {
         add({...base,key:`in-edit:${c.id}:${item}`,date:timeDay(c.corrected_at),at:Number(c.corrected_at),type:"Stock IN Correction",to:clean(r.location),notes:clean(c.reason),actor:clean(c.author),
@@ -416,9 +445,23 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
   }
   const voidedSales = new Map(tables.has("workspace_sale_voids") ? rows(`SELECT v.*,u.name AS author FROM workspace_sale_voids v
     LEFT JOIN workspace_users u ON u.id=v.voided_by`).map((r) => [r.sale_id,r]) : []);
+  const inventoryReturns=tables.has("workspace_inventory_returns")?rows(
+    "SELECT r.*,u.name AS author FROM workspace_inventory_returns r JOIN workspace_users u ON u.id=r.actor"
+  ):[];
+  const returnedSaleTokens=new Map<string,string>();
+  const returnSaleDetails=new Map<Row["sale_id"],{date:string;customer:Fields}>();
+  if(detailHistory&&scope?.kind==="laptop"){
+    for(const row of inventoryReturns){
+      const token=clean(row.token);
+      if(!row.sale_id||!wanted?.has(folded(token)))continue;
+      const snapshot=parsed<{before?:Fields}>(row.returned,{});
+      const original=folded(snapshot.before?.Token);
+      if(original&&original!==folded(token))returnedSaleTokens.set(`${row.sale_id}:${original}`,token);
+    }
+  }
   if (tables.has("workspace_sale_lines")) {
     const accountLists = new Map<number,DisplayPayment[]>();
-    const sales = rows(`SELECT l.*,s.sold_on,s.posted_at,s.location,s.customer_snapshot,s.total,s.received,s.outstanding,u.name AS author FROM workspace_sale_lines l JOIN workspace_sales s ON s.id=l.sale_id LEFT JOIN workspace_users u ON u.id=s.seller_id`);
+    const sales = rows(`SELECT l.*,s.sold_on,s.posted_at,s.location,s.customer_snapshot,s.total,s.received,s.outstanding,${saleSalespersonSql()} AS author FROM workspace_sale_lines l JOIN workspace_sales s ON s.id=l.sale_id LEFT JOIN workspace_users u ON u.id=s.seller_id`);
     const corrections = tables.has("workspace_sale_corrections") ? rows(`SELECT c.*,u.name AS author FROM workspace_sale_corrections c LEFT JOIN workspace_users u ON u.id=c.corrected_by ORDER BY c.id`) : [];
     const payments = detailHistory&&tables.has("workspace_sale_payments") ? rows(`SELECT p.*,u.name AS author FROM workspace_sale_payments p
       LEFT JOIN workspace_users u ON u.id=p.received_by`) : [];
@@ -427,11 +470,24 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
     const paymentDeletions = detailHistory&&tables.has("workspace_sale_payment_deletions") ? rows(`SELECT d.*,u.name AS author
       FROM workspace_sale_payment_deletions d LEFT JOIN workspace_users u ON u.id=d.deleted_by`) : [];
     for (const r of sales) {
+      if(detailHistory&&!returnSaleDetails.has(r.sale_id))returnSaleDetails.set(r.sale_id,{date:clean(r.sold_on),customer:readFields(r.customer_snapshot)});
       const snapshot=readFields(r.snapshot), removed=voidedSales.get(r.sale_id);
       if (detailHistory && removed) continue;
       const [processor,ram,ssd]=(snapshot.configuration||"").split(" / ");
-      const base={item:clean(r.stock_id),kind:r.kind==="laptop"?"laptop" as const:"product" as const,qty:Number(r.quantity),from:clean(r.location),
+      const originalToken=clean(r.stock_id);
+      const linkedToken=r.kind==="laptop"?returnedSaleTokens.get(`${r.sale_id}:${folded(originalToken)}`):undefined;
+      const base={item:linkedToken||originalToken,kind:r.kind==="laptop"?"laptop" as const:"product" as const,qty:Number(r.quantity),from:clean(r.location),
         href:`/admin/sales/${r.sale_id}`,reference:`SALE-${r.sale_id}`,...eventSpecs(snapshot),processor:processor||"",ram:ram||"",ssd:ssd||"",condition:snapshot.condition||""};
+      if(!scope||scope.kind==="product"){
+        const changes=parsed<{componentChanges?:Record<string,{removed:string;removeQty:number;destination:string}>}>(r.snapshot,{}).componentChanges;
+        for(const [part,change] of Object.entries(changes ?? {})){
+          if(!change.removed||!["usable","faulty"].includes(change.destination))continue;
+          add({key:`sale-part-return:${r.sale_id}:${r.line}:${part}`,date:clean(r.sold_on),at:Number(r.posted_at),
+            type:"Component Returned",item:change.removed,kind:"product",qty:change.removeQty*Number(r.quantity),to:clean(r.location),
+            condition:change.destination,href:base.href,reference:base.reference,actor:clean(r.author),
+            notes:`${part} removed from ${base.kind==="laptop"?"token":"product"} ${base.item}`,countsForAnalysis:!removed});
+        }
+      }
       if(detailHistory&&(base.kind!==scope?.kind||!wanted?.has(folded(base.item))))continue;
       const edits=corrections.filter((entry)=>entry.sale_id===r.sale_id);
       const initialSale=detailHistory?parsed<{date?:string;customer?:Fields}>(edits[0]?.previous,{}):{};
@@ -442,7 +498,7 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
       if(!accountLists.has(saleId)) accountLists.set(saleId,salePayments(saleId).map(payment=>({account:payment.account,amount:eventMoney(payment.amount)})));
       const saleDetails={
         Customer:customer.name,Phone:customer.phone,"Customer reference":customer.reference,"Bargaining category":customer.bargaining,
-        ...upgrades,
+        ...upgrades,...(linkedToken?{"Original sale token":originalToken}:{}),
       };
       add({...base,key:`sale:${r.sale_id}:${r.line}`,date:clean(initialSale.date??r.sold_on),at:Number(r.posted_at),type:"Stock OUT / Sale",amount:Number(r.unit_price)*Number(r.quantity)/100,actor:clean(r.author),countsForAnalysis:!removed,details:saleDetails,payments:accountLists.get(saleId)});
       for(const payment of payments.filter((entry)=>entry.sale_id===r.sale_id)) {
@@ -484,15 +540,15 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
     for(const r of moves) {
       const moveEdits=edits.filter((event)=>event.transfer_id===r.transfer_id);
       if (detailHistory && (r.transfer_status==="Cancelled"||moveEdits.some((event)=>event.type==="Delete"))) continue;
-      const snapshot=parsed<{fields?:Fields}>(r.snapshot,{}), dispatch=readFields((detailHistory?r.original_dispatch:null)??r.dispatch);
+      const snapshot=parsed<{fields?:Fields;issue?:string;issues?:string[];remarks?:string;movingService?:boolean}>(r.snapshot,{}), dispatch=readFields((detailHistory?r.original_dispatch:null)??r.dispatch);
       const base={item:clean(r.stock_id),kind:r.kind==="laptop"?"laptop" as const:"product" as const,qty:Number(r.sent),
         from:clean(r.source),to:clean(r.destination),href:`/admin/transfers/${r.transfer_id}`,
         reference:operationReferences.get(`/admin/transfers/${r.transfer_id}`) ?? transferNumbers.get(Number(r.transfer_id)) ?? "",...eventSpecs(snapshot.fields ?? {})};
       const type=r.purpose==="Service Move"&&r.source!==r.destination?"Service Stock Move":clean(r.purpose);
       const received=receipts.filter((event)=>event.transfer_id===r.transfer_id);
       const receiver=received.length===1?readFields(received[0].details).receiver||clean(received[0].author):"";
-      add({...base,key:`move:${r.transfer_id}:${r.line}`,date:clean(detailHistory?r.original:r.departed_on),at:Number(r.dispatched_at),type:type==="Stock Move"?"Stock Transfer":type,notes:dispatch.issue,actor:clean(r.author),
-        details:detailHistory?{"Sent through":dispatch.sentThrough,Carrier:dispatch.carrier,"Received by":receiver}:undefined,
+      add({...base,key:`move:${r.transfer_id}:${r.line}`,date:clean(detailHistory?r.original:r.departed_on),at:Number(r.dispatched_at),type:type==="Stock Move"?"Stock Transfer":type,notes:r.kind==="quantity"?[...(snapshot.issues??[]),snapshot.remarks].filter(Boolean).join(" · "):cleanLaptopRemarks(dispatch.issuesByToken==="true"?snapshot.issue:dispatch.issue,!/^Service/.test(type)&&!snapshot.movingService),actor:clean(r.author),
+        details:detailHistory?{"Sent through":transportMethodLabel(dispatch.sentThrough),Carrier:dispatch.carrier,"Received by":receiver,Destination:dispatch.outsideDestination,Purpose:dispatch.outsidePurpose}:undefined,
         before:{Location:base.from,Condition:base.condition},after:{Location:base.to,Condition:/^Service/.test(type)?"Service":base.condition}});
       for(const receipt of received) {
         add({...base,key:`move-receive:${receipt.id}:${r.line}`,date:clean(receipt.occurred_on),at:Number(receipt.recorded_at),
@@ -507,25 +563,45 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
     }
   }
   if (tables.has("workspace_service_events")) {
+    const serviceReferences=documentReferences("service");
     const serviceRows=rows(`SELECT e.payload,e.id,j.id AS job_id,j.kind,j.status AS job_status,j.device,j.intake,u.name AS author FROM workspace_service_events e
       JOIN workspace_service_jobs j ON j.id=e.job_id LEFT JOIN workspace_users u ON u.id=e.actor_id ORDER BY e.rowid`);
     const serviceEvents=serviceRows.map((row)=>({row,event:parsed<ServiceEvent|null>(row.payload,null)}));
     const serviceById=new Map(serviceEvents.flatMap(({event})=>event?[[event.id,event] as const]:[]));
-    for(const {row:r,event:e} of serviceEvents) {
-      if(!e || detailHistory&&r.job_status==="Deleted")continue;
+    const jobsWithQC=new Set(serviceEvents.filter(({event})=>event?.action==="qc").map(({row})=>row.job_id));
+    const correctedQC=new Map(effectiveEvents(serviceEvents.flatMap(({event})=>event?[event]:[]))
+      .filter(event=>event.action==="qc").map(event=>[event.id,event]));
+    const paired=pairedServiceQC(serviceEvents.flatMap(({row,event})=>event?[{jobId:String(row.job_id),event}]:[]));
+    for(const {row:r,event} of serviceEvents) {
+      const e=event?.action==="qc"?correctedQC.get(event.id)??event:event;
+      if(!e || paired.qcIds.has(e.id) || e.action==="move"&&!detailHistory || detailHistory&&r.job_status==="Deleted")continue;
+      const qcSetup=isInventoryQCSetup(e);
+      if(qcSetup&&jobsWithQC.has(r.job_id))continue;
       const device=readFields(r.device), intake=readFields(r.intake);
       const internal=r.kind==="Internal Service";
       const location=intake.location;
-      const work=e.detail.work || e.issueUpdates?.map((issue) => issue.notes).filter(Boolean).join(", ") || e.detail.remarks || e.detail.reason || "";
-      const base={date:e.detail.date||timeDay(e.at/1000),at:e.at/1000,href:`/admin/service?job=${r.job_id}&history=1`,reference:"Service record",actor:clean(r.author)||clean(e.actor),notes:work};
+      const work=e.detail.work || (e.detail.inventoryDisposition==="Service"?e.issues?.map(issue=>issue.problem).join(" · "):undefined) || e.issueUpdates?.map((issue) => issue.notes).filter(Boolean).join(", ") || e.detail.remarks || e.detail.reason || "";
+      const targetEvent=e.target?serviceById.get(e.target):undefined;
+      const pairedQC=paired.completions.get(e.id);
+      const completionQC=pairedQC?(correctedQC.get(pairedQC.id)??pairedQC):undefined;
+      const qc=Boolean(completionQC)||e.action==="qc"||e.status==="QC Pending"||targetEvent?.action==="qc";
+      const href=qc?`/admin/service?${new URLSearchParams({qc:"1",job:String(r.job_id),history:"1"})}#service-history`
+        :`/admin/service?job=${r.job_id}&history=1`;
+      const base={date:completionQC?.detail.date||e.detail.date||timeDay(e.at/1000),at:e.at/1000,href,reference:serviceReferences.get(String(r.job_id))??"Service record",actor:(e.action==="qc"?clean(e.detail.inspector):"")||clean(r.author)||clean(e.actor),notes:work};
       if((internal||detailHistory&&scope?.kind==="laptop") && device.token) {
-        const type=e.action==="qc"?e.detail.result==="Fail"?"QC Failed":"QC Completion":e.action==="complete"?"Service Done":e.action==="inspect"?"Inspection":
-          e.action==="receive"?"Service Opened":e.action==="correct"?"Service Correction":e.action==="delete"?"Service Reversal":operationLabels[e.action]||"Service Activity";
+        const type=completionQC?serviceAndQCLabel:qcSetup?"QC Pending":e.action==="qc"?e.detail.result==="Fail"?"QC Failed":"QC Completion":e.action==="complete"?"Service Done":e.action==="inspect"?"Inspection":
+          e.action==="move"?"Service Location Updated":e.action==="receive"?e.detail.inventoryDisposition==="Service"?"Service Move":"Service Opened":e.action==="correct"?"Service Correction":e.action==="delete"?"Service Reversal":operationLabels[e.action]||"Service Activity";
         const previous=e.target?serviceById.get(e.target)?.detail:undefined;
-        add({...base,key:`svc:${r.id}`,item:device.token,kind:"laptop",type,qty:1,to:location,condition:e.detail.condition,
-          details:detailHistory?serviceHistoryDetails(e):undefined,
-          before:detailHistory&&previous&&e.changes?Object.fromEntries(Object.keys(e.changes).map((key)=>[key,previous[key]])):undefined,
-          after:e.changes||Object.fromEntries(["Processor","RAM","SSD","Graphics","condition"].flatMap((key)=>e.detail[key]?[[key,e.detail[key]]]:[]))});
+        add({...base,key:`svc:${r.id}`,item:device.token,kind:"laptop",type,qty:1,to:location,condition:completionQC?.detail.condition||e.detail.condition,
+          details:detailHistory||e.action==="qc"||e.status==="QC Pending"?{
+            ...serviceHistoryDetails(e),
+            ...(completionQC?{...serviceHistoryDetails(completionQC),"Service Done By":e.detail.completedBy,
+              "QC Done By":completionQC.detail.inspector,"QC Status":"Done"}:e.status==="QC Pending"?{"QC Status":"Pending"}:{}),
+          }:undefined,
+          before:e.action==="qc"?Object.fromEntries(["RAM","SSD"].flatMap((part)=>
+            Object.hasOwn(e.detail,"Previous "+part)?[[part,e.detail["Previous "+part]]]:[])):
+            detailHistory&&previous&&e.changes?Object.fromEntries(Object.keys(e.changes).map((key)=>[key,previous[key]])):undefined,
+          after:e.changes||Object.fromEntries(["Processor","RAM","SSD","Graphics","condition"].flatMap((key)=>(completionQC?.detail[key]||e.detail[key])?[[key,completionQC?.detail[key]||e.detail[key]]]:[]))});
       }
       for(const [i,part] of (e.laptopParts??[]).entries()) {
         if(internal||detailHistory&&scope?.kind==="laptop") add({...base,key:`svc-part:${r.id}:${i}`,item:device.token,kind:"laptop",
@@ -548,7 +624,7 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
         const delta=Number(r.delta), used=delta<0;
         add({key:`part-stock:${r.event_id}:${r.product_id}:${r.bucket}`,date:e?.detail.date||timeDay((e?.at??0)/1000),at:(e?.at??0)/1000,type:e?.action==="correct"?"Component Correction":used?"Component Installed":"Component Returned",
           item:clean(r.product_id),kind:"product",qty:Math.abs(delta),from:used?clean(r.location):"",to:used?"":clean(r.location),condition:clean(r.bucket),
-          reference:"Service record",href:`/admin/service?job=${r.job_id}&history=1`,notes:[token&&`Token ${token}`,e?.detail.reason].filter(Boolean).join(" · "),actor:clean(r.author)});
+          reference:serviceReferences.get(String(r.job_id))??"Service record",href:`/admin/service?job=${r.job_id}&history=1`,notes:[token&&`Token ${token}`,e?.detail.reason].filter(Boolean).join(" · "),actor:clean(r.author)});
       }
     }
   }
@@ -594,20 +670,23 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
       if(sale)Object.assign(summaryFields,{
         Customer:sale.customer,Phone:sale.phone,"Customer reference":sale.customerReference || f["Customer Reference"],"Bargaining category":sale.bargaining || f["Bargaining Category"],
       });
-      const base={type,date:dates.get(key) ?? (isoDate(f.Date)||operationDate(undefined)),from,to,...eventSpecs(f),reference:f.Reference||f["Transaction Reference"]||`Record ${r.source_row}`,
+      const receiptReference=type==="Stock IN"?operationReferences.get(links.get(key)??""):undefined;
+      const base={type,date:dates.get(key) ?? (isoDate(f.Date)||operationDate(undefined)),from,to,...eventSpecs(f),reference:receiptReference||f.Reference||f["Transaction Reference"]||`Record ${r.source_row}`,
         href:links.get(key) ??
           (/return|replacement/i.test(type) && f.Reference ? saleReturns.get(JSON.stringify([r.batch_id,f.Reference])) : undefined) ??
           recordHref(clean(r.batch_id),clean(r.sheet),Number(r.source_row)),
         payments:activityTitle(type)==="Sale"?recordPayments(payments,clean(r.batch_id),f):undefined,
         notes:[recordRemarks(f.Remarks||f.Notes||f.Reason),recordRemarks(f.Status)].filter(Boolean).join(" · "),actor:f["Updated By"]||f["Done By"]||"",details:{
-          ...(detailHistory?Object.fromEntries(Object.entries(f).filter(([label])=>/refund|receiv.*by|sent through|technician|problem|issue|repair|part|replacement|previous|updated|graphics/i.test(label))):{}),
+          ...(detailHistory?Object.fromEntries(Object.entries(f).filter(([label])=>/refund|receiv.*by|qc.*by|inspector|os installation|sent through|technician|problem|issue|repair|part|replacement|previous|updated|graphics/i.test(label))):{}),
           ...summaryFields,
         },historical:true,countsForAnalysis:true};
       for(const token of new Set(tokens)) {
+        const notes=["Stock Transfer","Stock IN","Service Move","Service Stock Move"].includes(type)
+          ?cleanLaptopRemarks(base.notes,!/^Service/.test(type)):base.notes;
         const key=`workbook:${r.batch_id}:${r.sheet}:${r.source_row}:t:${token}`;
         const reference=f.Reference||f["Transaction Reference"];
         if(detailHistory&&reference)historicalReferences.set(key,reference);
-        add({...base,key,item:token,kind:"laptop",qty:1,amount:tokens.length===1&&f["Sold Amount"]?numberOrNull(f["Sold Amount"]):null});
+        add({...base,key,item:token,kind:"laptop",qty:1,notes,amount:tokens.length===1&&f["Sold Amount"]?numberOrNull(f["Sold Amount"]):null});
       }
       for(const id of new Set(ids)) {
         const key=`workbook:${r.batch_id}:${r.sheet}:${r.source_row}:p:${id}`;
@@ -636,20 +715,24 @@ export function inventoryEvents(units:Unit[],products:ProductStock[],scope?:{kin
   if(tables.has("workspace_inventory_audit")) for(const r of rows(`SELECT a.*,u.name AS author FROM workspace_inventory_audit a JOIN workspace_users u ON u.id=a.actor`)) {
     add({key:`inventory-edit:${r.id}`,date:timeDay(r.changed_at),at:Number(r.changed_at),type:clean(r.action),item:clean(r.token),kind:"laptop",
       actor:clean(r.author),notes:clean(r.reason),before:readFields(r.previous),after:readFields(r.updated),
-      from:clean(r.audit_location),to:clean(r.audit_location),
+      to:clean(r.audit_location)||unitMap.get(folded(r.token))?.site||"",
       reference:r.physical_audit_id?"AUD-"+String(r.physical_audit_id).padStart(4,"0"):"Inventory edit",
       href:r.physical_audit_id?"/admin/audit?id="+r.physical_audit_id:inventoryUrl({token:clean(r.token)})});
   }
   const settlements = tables.has("workspace_replacements") ? rows("SELECT * FROM workspace_replacements") : [];
-  if(tables.has("workspace_inventory_returns")) for(const r of rows(`SELECT r.*,u.name AS author FROM workspace_inventory_returns r JOIN workspace_users u ON u.id=r.actor`)) {
+  for(const r of inventoryReturns) {
     if (detailHistory && voidedSales.has(r.sale_id)) continue;
     const target=clean(r.token), location=clean(r.location), reference=clean(r.reference), href=inventoryUrl({token:target});
     const settlement = settlements.find((entry) => entry.original_sale_id===r.sale_id && entry.token===r.token);
     const refund = settlement?.refund_account_id ? Number(settlement.credit)-Number(settlement.applied) : 0;
-    const base={date:clean(r.occurred_on),at:Number(r.recorded_at),kind:"laptop" as const,qty:1,reference,href:r.sale_id?`/admin/sales/${r.sale_id}?tab=returns`:href,
-      details:detailHistory?{"Replacement token":clean(r.replacement_token),"Returned token":target,"Refund amount":refund ? eventMoney(refund) : "","Refund account":clean(settlement?.refund_account_name)}:undefined,actor:clean(r.author),notes:clean(r.reason),countsForAnalysis:true};
+    const sale=returnSaleDetails.get(r.sale_id);
     const returned=parsed<{before:Fields;after:Fields}>(r.returned,{before:{},after:{}});
-    add({...base,key:`return:${r.id}`,type:"Customer Return",item:target,to:location,...eventSpecs(returned.before),condition:"Service",...returned});
+    const base={date:clean(r.occurred_on),at:Number(r.recorded_at),kind:"laptop" as const,qty:1,reference,href:r.sale_id?`/admin/sales/${r.sale_id}?tab=returns`:href,
+      details:detailHistory?{"Replacement token":clean(r.replacement_token),"Returned token":target,"Refund amount":refund ? eventMoney(refund) : "",
+        "Refund account":clean(settlement?.refund_account_name),...(sale?{Customer:sale.customer.name,Phone:sale.customer.phone,
+          "Original sale date":sale.date,"Original sale token":returned.before?.Token||target}:{})}:undefined,
+      actor:clean(r.author),notes:clean(r.reason),countsForAnalysis:true};
+    add({...base,key:`return:${r.id}`,type:"Customer Return",item:target,to:location,...eventSpecs(returned.before),condition:returned.after.Condition||"Service",...returned});
     if(r.replacement_token) {
       const replacement=parsed<{before:Fields;after:Fields}>(r.replacement,{before:{},after:{}});
       add({...base,key:`replacement-original:${r.id}`,type:"Replacement",item:target,to:location,notes:`Replacement token ${r.replacement_token} · ${base.notes}`});
@@ -731,13 +814,39 @@ export function archiveFaultyInventory(actor:MutationActor,form:FormData):string
   });
 }
 
+export function canReportInventoryIssues(actor:MutationActor,unit:Unit) {
+  return (isAvailable(unit)||unit.status==="Unverified"&&!isService(unit))&&
+    canViewWorkspaceService(actor)&&hasWorkspacePermission(actor,"Service & QC","Create")&&
+    canUseLocation(actor,unit.site)&&transactionLocationsFor("service",serviceLocations).includes(unit.site);
+}
+
+export function recordInventoryIssueDisposition(actor:MutationActor&{name:string},form:FormData) {
+  const token=clean(form.get("token")),version=clean(form.get("version")),disposition=form.get("disposition");
+  const issues=form.getAll("issue").map(clean).filter(Boolean);
+  if(!issues.length||issues.length>30)return "Add between 1 and 30 issues.";
+  for(const [index,issue] of issues.entries()){
+    const error=serviceIssueTextError(issue);
+    if(error)return `Issue ${index+1}: ${error}`;
+  }
+  if(disposition!=="sale"&&disposition!=="service")return "Choose the laptop’s condition after recording the issues.";
+  return transact(()=>{
+    const unit=inventoryUnits().find(row=>row.token===token);
+    if(!unit||!canReportInventoryIssues(actor,unit))return "This laptop is unavailable for service intake at your assigned locations.";
+    if(inventoryVersion(unit)!==version)return "This laptop changed. Reload its overview before saving.";
+    if(disposition==="sale"&&!isAvailable(unit))return "This laptop is unavailable for sale.";
+    reportInventoryIssues(actor,token,unit.site,issues,disposition);
+    return "";
+  });
+}
+
 export function editInventory(actor:MutationActor,form:FormData,auditContext?:{id:number;location:string}):string {
   if(actor.role!=="Owner / Super Admin"&&!(auditContext&&hasWorkspacePermission(actor,"Audit","Edit")&&
     hasWorkspacePermission(actor,"Inventory","Edit")&&canUseLocation(actor,auditContext.location)))return "Inventory correction access is required.";
   const mode=String(form.get("mode")??""), reason=clean(form.get("reason"));
   const tokens=form.getAll("token").map(clean);
   const versions=form.getAll("version").map(clean);
-  if(!["prices","details"].includes(mode)||!reason||reason.length>500||!tokens.length||tokens.length>3000||tokens.length!==versions.length||new Set(tokens.map(folded)).size!==tokens.length) return "Check the selection and give a reason.";
+  if(!reason||reason.length>500)return "Enter a reason for the change (up to 500 characters).";
+  if(!["prices","details"].includes(mode)||!tokens.length||tokens.length>3000||tokens.length!==versions.length||new Set(tokens.map(folded)).size!==tokens.length) return "Check the selected tokens.";
   const apply=()=>{
     const units=new Map(inventoryUnits().map((u)=>[folded(u.token),u]));
     const selected=tokens.map((token)=>units.get(folded(token)));
@@ -761,9 +870,17 @@ export function editInventory(actor:MutationActor,form:FormData,auditContext?:{i
     if(auditContext&&changes.Condition!==undefined&&changes.Condition!==selected[0]?.condition&&!laptopConditions.includes(changes.Condition))
       return "Choose Excellent, Good or Fair. Use Service & QC for a change in service status.";
     if(mode==="details") {
-      if(!changes.Brand||!changes.Model)return "Brand and model are required.";
-      if(isAvailable(selected[0]!)&&!changes["Serial number"])return "Available laptops require a serial number.";
-      if(changes["Serial number"] && (!auditContext||changes["Serial number"]!==selected[0]!.serial)&&db.prepare("SELECT 1 FROM inventory_units WHERE token<>? AND serial=? COLLATE NOCASE AND status IS NOT 'Receipt voided'").get(selected[0]!.token,changes["Serial number"]))return "That serial number is already in use.";
+      const missing=["Brand","Model",...(isAvailable(selected[0]!)?["Serial number"]:[])].filter(field=>!changes[field]);
+      if(missing.length)return `Fill in the required fields before saving: ${missing.join(", ")}.`;
+      if(changes["Serial number"] && changes["Serial number"]!==selected[0]!.serial&&db.prepare("SELECT 1 FROM inventory_units WHERE token<>? AND serial=? COLLATE NOCASE AND status IS NOT 'Receipt voided'").get(selected[0]!.token,changes["Serial number"]))return "That serial number is already in use.";
+    }
+    let issueNotes:string|undefined;
+    if(mode==="details"&&!auditContext&&form.has("serviceIssueVersion")){
+      const unit=selected[0]!;
+      const issues=editTokenIssues(actor,unit,form,changes.Remarks ?? unit.remarks,reason,isService(unit));
+      if(issues.error)return issues.error;
+      changes.Remarks=issues.remarks!;
+      issueNotes=issues.issueNotes;
     }
     db.exec(`CREATE TABLE IF NOT EXISTS workspace_inventory_audit (
       id INTEGER PRIMARY KEY,token TEXT NOT NULL REFERENCES inventory_units(token),actor INTEGER NOT NULL REFERENCES workspace_users(id),
@@ -777,8 +894,13 @@ export function editInventory(actor:MutationActor,form:FormData,auditContext?:{i
       ?"INSERT INTO workspace_inventory_audit(token,actor,changed_at,action,reason,previous,updated,physical_audit_id,audit_location) VALUES(?,?,unixepoch(),?,?,?,?,?,?)"
       :"INSERT INTO workspace_inventory_audit(token,actor,changed_at,action,reason,previous,updated) VALUES(?,?,unixepoch(),?,?,?,?)");
     for(const u of selected as Unit[]) {
-      const before:Fields={...tokenValues(u),Condition:u.condition},after={...before,...changes};
-      const touched=Object.keys(changes).filter((key)=>before[key]!==after[key]);
+      const before:Fields={...tokenValues(u),Condition:u.condition,
+        "Offer Price":u.fields["Offer Price"] || u.fields["Offer price"] || "",
+        "Final Price":clean(u.final_price ?? u.fields["Final Price"])};
+      const updated=issueNotes===undefined?changes:{...changes,"Service Issues":issueNotes};
+      if(issueNotes!==undefined)before["Service Issues"]=u.fields["Service Issues"] ?? "";
+      const after={...before,...updated};
+      const touched=Object.keys(updated).filter((key)=>before[key]!==after[key]);
       if(!touched.length)continue;
       const fields={...u.fields,...Object.fromEntries(touched.map((key)=>[key,after[key]]))};
       if(mode==="details"&&Object.hasOwn(fields,"Serial Number")) fields["Serial Number"]=after["Serial number"];

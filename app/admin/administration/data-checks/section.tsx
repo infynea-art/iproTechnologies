@@ -1,3 +1,5 @@
+import { isRupeeField } from "@/lib/amount-format";
+import { AmountInput } from "@/app/components/amount-input";
 import { recordRemarks } from "@/lib/record-display";
 import Link from "next/link";
 import Form from "next/form";
@@ -28,6 +30,7 @@ export function DataChecks({query}:{query:Query}) {
               {current&&!accounts.includes(current)&&<option>{current}</option>}
               {accounts.map((account)=><option key={account}>{account}</option>)}</select>:
               field==="Remarks"?<textarea name={field} maxLength={2000} defaultValue={recordRemarks(current)}/>:
+              isRupeeField(field)&&(!current||/^-?\d+(?:\.\d{1,2})?$/.test(current.replace(/[₹,\s]/g,"")))?<AmountInput name={field} defaultValue={current}/>:
               <input name={field} type={isDate&&(!current||date)?"date":"text"} maxLength={180} defaultValue={date||current}/>}
           </label>;
         })}
@@ -46,6 +49,7 @@ export function DataChecks({query}:{query:Query}) {
   const shown=issues.filter((issue)=>(!area||issue.area===area)&&(!search||[issue.reference,issue.token,issue.message].join(" ").toLowerCase().includes(search)));
   return <section className="admin-card">
     <div className="administration-section-heading"><h2>Items to Verify</h2><span>{shown.length} {shown.length===1?"check":"checks"}</span></div>
+    {result==="corrected"&&<p role="status">Correction recorded.</p>}
     <p>Find a token or transaction reference, verify the missing information, then open the record to correct it.</p>
     <Form action="/admin/administration" className="administration-options" key={search+":"+area}>
       <input name="section" type="hidden" value="data-checks"/>

@@ -1,25 +1,28 @@
 "use client";
 
+import { AmountInput } from "@/app/components/amount-input";
+
 import { useActionState,useEffect,useRef,useState,type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { saveRow } from "./actions";
 
-export function PriceListLocation({value,options}:{value:string;options:{value:string;label:string}[]}) {
+export function PriceListLocation({value,options,allowAll=true,recent=false}:{value:string;options:{value:string;label:string}[];allowAll?:boolean;recent?:boolean}) {
   const router = useRouter();
   return <label className="price-list-location">Location
     <select value={value} onChange={event=>{
       const location = event.target.value;
-      router.push("/admin/price-list"+(location ? "?"+new URLSearchParams({location}) : ""));
+      const query=new URLSearchParams({...location&&{location},...recent&&{recent:"1"}});
+      router.push("/admin/price-list"+(query.size?"?"+query:""));
     }}>
-      <option value="">All sales locations</option>
+      {allowAll&&<option value="">All sales locations</option>}
       {options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
   </label>;
 }
 
 export function PriceListEditor({location,row,cancelHref}:{
-  location:string;row:{key:string;version:string;modified:boolean;values:Record<string,string>};cancelHref:string;
+  location:string;row:{key:string;version:string;modified:boolean;offerManaged?:boolean;values:Record<string,string>};cancelHref:string;
 }) {
   const [error,action,pending] = useActionState(saveRow,"");
   return <section id="price-list-editor" className="admin-card price-list-controls">
@@ -31,7 +34,8 @@ export function PriceListEditor({location,row,cancelHref}:{
       <input type="hidden" name="version" value={row.version}/>
       <div className="admin-stock-fields">
         {Object.entries(row.values).map(([column,value])=><label key={column} className="admin-field">{column}
-          <input name={column} defaultValue={value} maxLength={160} required={column==="Model"}/>
+          {column==="Offer Price"?row.offerManaged?<input value={value} readOnly title="Managed in Prices"/>:<AmountInput name={column} defaultValue={value} min={0} max={999999999.99} multiple/>
+            :<input name={column} defaultValue={value} maxLength={160} required={column==="Model"}/>}
         </label>)}
       </div>
       {error&&<p role="alert">{error}</p>}
@@ -114,7 +118,7 @@ async function renderPriceList(productsOnly=false) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Image export unavailable");
   context.scale(scale,scale);
-  context.fillStyle = "white";
+  context.fillStyle = getComputedStyle(sheet).backgroundColor;
   context.fillRect(0,0,origin.width,origin.height);
   const bounds = (element:Element) => {
     const rect = element.getBoundingClientRect();
@@ -173,11 +177,11 @@ async function renderPriceList(productsOnly=false) {
   return image;
 }
 
-async function exportImage(location:string) {
+async function exportImage(location:string,filename?:string) {
   const url = URL.createObjectURL(await renderPriceList());
   const link = document.createElement("a");
   link.href = url;
-  link.download = `iPro-price-list-${(location || "all-locations").replace(/[^a-z0-9]+/gi,"-").toLowerCase()}.png`;
+  link.download = filename ? filename+".png" : `iPro-price-list-${(location || "all-locations").replace(/[^a-z0-9]+/gi,"-").toLowerCase()}.png`;
   document.body.append(link);
   link.click();
   link.remove();
@@ -189,7 +193,7 @@ async function printPriceList(productsOnly:boolean) {
   const page = document.createElement("div");
   page.className = "price-list-print-page";
   const image = new window.Image();
-  image.alt = productsOnly ? "Price list product sections" : "Full iPro Technologies price list";
+  image.alt = productsOnly ? "Price list product sections" : "Full price list";
   image.src = url;
   const cleanup = () => {
     window.removeEventListener("afterprint",cleanup);
@@ -208,7 +212,7 @@ async function printPriceList(productsOnly:boolean) {
   }
 }
 
-export function PriceListExport({location}:{location:string}) {
+export function PriceListExport({location,filename}:{location:string;filename?:string}) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   async function run(action:()=>Promise<void>,failure:string) {
@@ -219,7 +223,7 @@ export function PriceListExport({location}:{location:string}) {
     finally { setBusy(false); }
   }
   return <>
-    <button type="button" onClick={()=>run(()=>exportImage(location),"Image export failed. Try again.")} disabled={busy}>Download PNG</button>
+    <button type="button" onClick={()=>run(()=>exportImage(location,filename),"Image export failed. Try again.")} disabled={busy}>Download PNG</button>
     <details className="price-list-print-options">
       <summary>Print / Save PDF</summary>
       <div className="inventory-actions">

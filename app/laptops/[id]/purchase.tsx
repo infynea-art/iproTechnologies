@@ -51,12 +51,14 @@ export function LaptopConfigurator({ purchase, enquiryUrl, callUrl, compact }: {
   const ramPrice = ramOptions.find(({ capacity }) => capacity === ram)?.extraPrice ?? 0;
   const ssdPrice = ssdOptions.find(({ capacity }) => capacity === ssd)?.extraPrice ?? 0;
   const total = purchase.basePrice + ramPrice + ssdPrice;
-  const canReserve = store.quantity > 0 && purchase.bookingPolicy?.enabled !== false;
+  const hasPrice=purchase.basePrice>0;
+  const displayTotal=hasPrice?currency.format(total):"Ask for price";
+  const canReserve = hasPrice && store.quantity > 0 && purchase.bookingPolicy?.enabled !== false;
   const advanceAmount = purchase.advances.find((option) => option.ram === ram && option.ssd === ssd)?.amount ?? purchase.bookingPolicy?.amount;
   const advance = canReserve && advanceAmount !== undefined && advanceAmount > 0 && advanceAmount < total ? advanceAmount : undefined;
   const configuration = [ram || purchase.installedRam, ssd || purchase.installedSsd].filter(Boolean).join(" · ");
   const bookingCopy = canReserve ? "Request Reservation" : "Request a Callback";
-  const message = `Hi iPro Technologies. I'm interested in ${purchase.name} (reference ${purchase.id})${configuration ? ` with ${configuration}` : ""} at ${currency.format(total)}. My preferred store is ${store.city} — ${store.area}.`;
+  const message = `Hi iPro Technologies. I'm interested in ${purchase.name} (reference ${purchase.id})${configuration ? ` with ${configuration}` : ""}${hasPrice?` at ${displayTotal}`:""}. My preferred store is ${store.city} — ${store.area}.`;
   const whatsapp = (topic: string) => `${enquiryUrl}?text=${encodeURIComponent(`${message} ${topic}`)}`;
   const optionalFields = <>
     <label>Email (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
@@ -135,18 +137,18 @@ export function LaptopConfigurator({ purchase, enquiryUrl, callUrl, compact }: {
         <h2>Your configuration</h2>
         <p className="laptop-note">{configuration || purchase.name}</p>
         {(!compact || ram || ssd) && <dl className="laptop-price-lines">
-          <div><dt>Base offer price</dt><dd>{currency.format(purchase.basePrice)}</dd></div>
+          <div><dt>Base offer price</dt><dd>{hasPrice?currency.format(purchase.basePrice):"Ask for price"}</dd></div>
           {(!compact || ram) && <div><dt>RAM upgrade</dt><dd>{currency.format(ramPrice)}</dd></div>}
           {(!compact || ssd) && <div><dt>SSD upgrade</dt><dd>{currency.format(ssdPrice)}</dd></div>}
         </dl>}
-        <p className="laptop-total" aria-live="polite"><span>Configured price</span><strong key={total}>{currency.format(total)}</strong></p>
+        <p className="laptop-total" aria-live="polite"><span>Configured price</span><strong key={total}>{displayTotal}</strong></p>
         <div className="actions">
           <a className="showroom-button showroom-button-glass" href="#laptop-enquiry">Enquire Now</a>
           <a className="showroom-button showroom-button-light" href="#reserve-laptop">{bookingCopy}</a>
         </div>
       </aside>
       <div className="laptop-purchase-bar" aria-label="Laptop actions">
-        <strong aria-live="polite">{currency.format(total)}</strong>
+        <strong aria-live="polite">{displayTotal}</strong>
         <a className="showroom-button showroom-button-glass" href="#laptop-enquiry">Enquire Now</a>
         <a className="showroom-button showroom-button-light" href="#reserve-laptop">{canReserve ? "Reserve" : "Callback"}</a>
       </div>

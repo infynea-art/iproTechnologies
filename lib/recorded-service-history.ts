@@ -26,7 +26,7 @@ export function recordedServiceHistory() {
         intake:{date:move.date,location,problem:move.issues},version:0,creator:0,
         latestService:{date:move.date,completedBy:performedBy},workDone:work,
       };
-      return {job,moveHref,reference:references.get(moveHref) ?? move.reference,qc,notes:move.notes,source:move.source,destination:move.destination,
+      return {job,fields:item.fields,moveHref,reference:references.get(moveHref) ?? move.reference,qc,notes:move.notes,source:move.source,destination:move.destination,
         editHref:move.edit};
     });
   });

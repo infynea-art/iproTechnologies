@@ -1,5 +1,7 @@
 "use server";
 
+import { capturePriceListChanges,ensurePriceListBaseline } from "@/lib/price-list";
+
 import { requireWorkspaceApproval } from "@/lib/administration-approval";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -20,6 +22,7 @@ export async function settleReplacement(_: {error?:string}, form: FormData): Pro
   const approval=requireWorkspaceApproval(actor,form.get("mode")==="refund"?"Refunds":"Warranty Replacements",
     Number(form.get("credit")),form,`SALE-${form.get("sale")??"Imported"}`);
   if(approval)return {error:approval};
+  ensurePriceListBaseline();
   const result = postWorkspaceReplacement(session, form, postInventoryReturn, imported);
   if (!("id" in result) || !result.id) return {error:result.error};
   for (const path of ["/", "/admin", "/admin/finance", "/admin/administration/payments", "/admin/replacements", "/admin/reports", "/admin/sales", "/admin/inventory", "/admin/inventory/quantity", "/admin/customers"]) {
@@ -27,5 +30,7 @@ export async function settleReplacement(_: {error?:string}, form: FormData): Pro
   }
   revalidatePath("/admin/sales/[reference]", "page");
   revalidatePath("/admin/administration/payments/[account]","page");
+  capturePriceListChanges();
+  revalidatePath("/admin/price-list");
   redirect(`/admin/sales/${result.id}?settled=${result.exchange ? "1" : "return&tab=payments#sale-payments"}`);
 }

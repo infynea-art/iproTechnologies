@@ -2,12 +2,13 @@ import { Suspense } from "react";
 import Link from "next/link";
 import Form from "next/form";
 import { redirect,notFound } from "next/navigation";
+import { hasWorkspacePermission } from "@/lib/workspace-policy.mjs";
 import { readAdminSession } from "../session";
 import { displayDate,displayTimestamp } from "@/lib/date-format";
 import { dateToday } from "@/lib/service-workflow";
-import { inventoryUnits,inventoryUrl,inventoryVersion } from "@/lib/workspace-inventory";
+import { inventoryUrl,inventoryVersion } from "@/lib/workspace-inventory";
 import { auditCorrectionFields,auditCounts,auditHistory,auditNumber,auditPath,auditPermissions,auditSites,auditUrl,readPhysicalAudit } from "@/lib/physical-audit";
-import { AuditRow,FinishAuditForm,OpenAuditForm } from "./audit-forms";
+import { AuditExportButtons,AuditRow,FinishAuditForm,OpenAuditForm } from "./audit-forms";
 import "./audit.css";
 
 export default function AuditPage({searchParams}:PageProps<"/admin/audit">) {
@@ -48,23 +49,19 @@ async function AuditContent({searchParams}:Pick<PageProps<"/admin/audit">,"searc
   const {audit,checks,changes}=record;
   const counts=auditCounts(checks);
   const editable=access.edit&&!audit.closed_at;
-  const current=editable&&access.correct?new Map(inventoryUnits().filter((unit)=>unit.site===audit.location&&unit.status!=="Sold"&&
-    unit.status!=="In Transit"&&unit.status!=="Receipt voided").map((unit)=>[unit.token,unit])):new Map();
+  const inventoryAccess=hasWorkspacePermission(actor,"Inventory","View");
   const changedTokens=new Set(changes.map(({token})=>token));
   const search=typeof query.q==="string"?query.q.trim().slice(0,120):"";
   const statusFilter=query.status==="Yes"||query.status==="No"||query.status==="Pending"?query.status:"";
   const matching=checks.filter(({laptop,status})=>
     (!statusFilter||(status||"Pending")===statusFilter)&&(!search||[laptop.token,laptop.serial,laptop.brand,laptop.series,laptop.model]
       .join(" ").toLowerCase().includes(search.toLowerCase())));
-  const exportHref=(format:string)=>auditPath+"/export?"+new URLSearchParams({id:String(audit.id),format});
   return <main className="admin-inventory physical-audit">
     <header className="physical-audit-header">
       <div><p><Link href={auditPath}>Audit History</Link></p><h1>{auditNumber(audit.id)} · Physical Audit</h1>
         <p>{displayDate(audit.date)} · {audit.location} · {audit.closed_at?"Completed":"In progress"}</p>
         <p>Checklist captured {displayTimestamp(audit.created_at*1000)} by {audit.author}</p></div>
-      {access.export&&<nav className="physical-audit-actions" aria-label="Audit downloads">
-        <Link href={exportHref("xlsx")}>Export Excel</Link><Link href={exportHref("pdf")}>Export PDF</Link>
-      </nav>}
+      {access.export&&<AuditExportButtons id={audit.id}/>}
     </header>
     <dl className="physical-audit-counts">
       {[[counts.total,"Laptop tokens"],[counts.yes,"Yes · Verified"],[counts.no,"No · Discrepancy"],[counts.pending,"Pending"]].map(([count,label])=>
@@ -82,16 +79,18 @@ async function AuditContent({searchParams}:Pick<PageProps<"/admin/audit">,"searc
         <button>Apply filters</button>{(search||statusFilter)&&<Link href={auditUrl(audit.id)}>Clear filters</Link>}
       </Form>
       <div className="physical-audit-table" role="region" aria-label="Laptop audit results" tabIndex={0}>
-        <table><thead><tr>{["Token","Model","Serial Number","Processor","RAM","SSD","Graphics","Condition","Status","Remarks"].map((title)=>(
-          <th key={title} scope="col">{title}</th>
+        <table className="physical-audit-checks"><thead><tr>{["Token","Model","Processor","RAM","SSD","Graphics","Condition","Status","Issues"].map((title)=>(
+          <th key={title} scope="col" className={title==="Issues"?"physical-audit-issues-column":undefined}>{title}</th>
         ))}</tr></thead>
         <tbody>{matching.map((row)=>{
-          const unit=current.get(row.token);
+          const unit=row.unit;
+          const details=inventoryAccess?inventoryUrl({token:row.token,auditId:audit.id}):undefined;
           return <AuditRow key={row.token+":"+row.version} id={audit.id} laptop={row.laptop} initialStatus={row.status}
-            initialRemarks={row.remarks} revision={row.version} reviewer={row.reviewer_name} canEdit={Boolean(editable)}
-            inventoryLink={actor.role==="Owner / Super Admin"?inventoryUrl({token:row.token}):undefined}
-            correction={unit?{values:auditCorrectionFields(unit),version:inventoryVersion(unit)}:undefined} changed={changedTokens.has(row.token)}/>;
-        })}{!matching.length&&<tr><td colSpan={10}>No laptop tokens match these filters.</td></tr>}</tbody></table>
+            initialRemarks={row.remarks} issues={row.issues} revision={row.version} reviewer={row.reviewer_name} canEdit={Boolean(editable)}
+            inventoryLink={details} editIssuesLink={details&&unit&&actor.role==="Owner / Super Admin"&&row.issues.length
+              ?inventoryUrl({token:row.token,auditId:audit.id,edit:"details"}):undefined}
+            correction={unit&&editable&&access.correct?{values:auditCorrectionFields(unit),version:inventoryVersion(unit)}:undefined} changed={changedTokens.has(row.token)}/>;
+        })}{!matching.length&&<tr><td colSpan={9}>No laptop tokens match these filters.</td></tr>}</tbody></table>
       </div>
     </section>
     {changes.length>0&&<section className="admin-card"><h2>Corrections Made During Audit</h2>

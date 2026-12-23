@@ -1,3 +1,6 @@
+import { WhatsAppShare } from "@/app/admin/components/whatsapp-share";
+import { stockItemsWhatsAppMessage } from "@/lib/transfer-whatsapp";
+import { recordedSaleShareItems } from "@/lib/sale-whatsapp";
 import { operationNumber } from "@/lib/operation-references";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -39,6 +42,11 @@ export function RecordedSalePage({reference,tab,business}:{
       <nav className="sale-workspace-toolbar" aria-label="Sale actions">
         {workspaceCheckRecord(sale) && <Link href={workspaceRecordLink(sale)}>Edit Sale</Link>}
         <PrintSale/><a href={`${href}/pdf`} download>Download PDF</a>
+        <WhatsAppShare message={stockItemsWhatsAppMessage(name,date,[
+          ["Customer name",customer],["Contact number",sale.phone],["Selling location",sale.location],
+          ["Sale amount",total===null?"":money(total)],
+          ["Payment details",payments.map(payment=>[payment.amount===null?"":money(payment.amount),payment.account].filter(Boolean).join(" ")).join("\n")],
+        ],recordedSaleShareItems(sale),"Items sold")}/>
         <Link href="/admin/sales/new">New Sale</Link>
         <div className="sale-workspace-neighbors">
           {previous ? <Link href={previous.href}>← Previous Sale</Link> : <span aria-disabled="true">← Previous Sale</span>}

@@ -1,6 +1,7 @@
 export const primaryInventoryBrands = ["Lenovo", "Dell", "HP", "Apple"] as const;
 
 const inventory = "/admin/inventory";
+export const tokenWiseInventoryHref=inventory+"?view=token-wise";
 
 export const otherInventoryCategories = [
   ["Monitor", "Monitors"],

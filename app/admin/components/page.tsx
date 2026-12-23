@@ -1,3 +1,5 @@
+import { canViewFullWorkspace,canStartWorkspaceOperation,canConfirmWorkspaceOperation,canUseLocation,hasWorkspacePermission } from "@/lib/workspace-policy.mjs";
+import { EmployeeModule } from "@/app/admin/employee-module";
 import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -25,8 +27,11 @@ export default function ComponentsPage({searchParams}:PageProps<"/admin/componen
 async function ComponentsContent({searchParams}:Pick<PageProps<"/admin/components">,"searchParams">) {
   const owner=await readAdminSession();
   if(!owner)redirect("/admin/login");
-  if(owner.role!=="Owner / Super Admin")notFound();
   const query=await searchParams;
+  const canStart=canStartWorkspaceOperation(owner,"Components");
+  if(query.view==="new"&&!canStart)notFound();
+  if(query.view!=="new"&&!canViewFullWorkspace(owner))return <EmployeeModule actor={owner} module="Components" path="/admin/components" query={query}/>;
+  const allowedLocations=componentLocations.filter(site=>canUseLocation(owner,site));
   const view=query.view==="new"||query.view==="history"?query.view:"inventory";
   const products=componentProducts();
   const initialField=(key:string)=>typeof query[key]==="string"?query[key].trim().slice(0,120):"";
@@ -40,15 +45,15 @@ async function ComponentsContent({searchParams}:Pick<PageProps<"/admin/component
   const inRange=(date:string)=>(!from||date>=from)&&(!to||date<=to);
   const entryFilter=initialField("entry");
   const movements=view==="inventory"&&category!=="faulty"?[]:componentMovements();
-  const options=view==="new"?componentLaptopOptions():[];
-  const draft=view==="new"?movements.find((entry)=>entry.id===initialField("draft") && entry.state==="draft"):undefined;
-  const customerJobs=view==="new"?componentCustomerJobs():[];
+  const options=view==="new"?componentLaptopOptions().filter(item=>allowedLocations.includes(item.location)):[];
+  const draft=view==="new"?movements.find((entry)=>entry.id===initialField("draft") && entry.state==="draft"&&entry.owner_id===owner.id&&(!entry.location||allowedLocations.includes(entry.location))):undefined;
+  const customerJobs=view==="new"&&hasWorkspacePermission(owner,"Sensitive","Customer Information")?componentCustomerJobs().filter(job=>allowedLocations.includes(job.location)):[];
   const startingJob=customerJobs.find((job)=>job.id===initialField("job"));
   const startingToken=options.find((item)=>item.token===initialField("token"));
   const jobs=view==="new"&&saleTableExists("workspace_service_jobs")?(staffDb().prepare(`
     SELECT id,substr(device_id,7) AS token FROM workspace_service_jobs WHERE kind='Internal Service'
     AND status NOT IN ('Deleted','Service Done') AND device_id LIKE 'token:%'
-  `).all() as {id:string;token:string}[]).map((item)=>({...item})):[];
+  `).all() as {id:string;token:string}[]).filter(item=>options.some(option=>option.token.toLowerCase()===item.token.toLowerCase())):[];
   const href=(params:Record<string,string>)=>"/admin/components"+(Object.keys(params).length?"?"+new URLSearchParams(params):"");
   const inventory=products.filter((item)=>(!match||[item.name,item.id,...Object.values(item.specifications)].join(" ").toLowerCase().includes(match))&&
     (!category||(category==="spare"?!["RAM","SSD"].includes(item.category):category==="faulty"?sum(item.faulty)+sum(item.repair)>0:item.category===category)));
@@ -79,7 +84,7 @@ async function ComponentsContent({searchParams}:Pick<PageProps<"/admin/component
         <p>{view==="inventory"?"Inventory / Components":<Link href={href({})}>Inventory / Components</Link>}</p>
         <h1>{view==="new"?"New Component Movement":view==="history"?"Component Transactions":"Component Management"}</h1>
       </div>
-      {view!=="new"&&<Link className="admin-primary" href={href({view:"new"})}>+ New Movement</Link>}
+      {view!=="new"&&canStart&&<Link className="admin-primary" href={href({view:"new"})}>+ New Movement</Link>}
     </header>
     {view==="inventory"&&<>
       <dl className="component-metrics">{stats.map(([label,icon,count])=><div key={label}><StoreIcon name={icon}/><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
@@ -98,15 +103,15 @@ async function ComponentsContent({searchParams}:Pick<PageProps<"/admin/component
       </section>
     </>}
     {view==="new"&&<>
-      {movements.some((entry)=>entry.state==="draft")&&<details className="component-drafts"><summary>Saved drafts</summary><ul>{movements.filter((entry)=>entry.state==="draft").map((entry)=>
+      {movements.some((entry)=>entry.state==="draft"&&entry.owner_id===owner.id&&(!entry.location||allowedLocations.includes(entry.location)))&&<details className="component-drafts"><summary>Saved drafts</summary><ul>{movements.filter((entry)=>entry.state==="draft"&&entry.owner_id===owner.id&&(!entry.location||allowedLocations.includes(entry.location))).map((entry)=>
         <li key={entry.id}><Link href={href({view:"new",draft:entry.id})}>{componentActions[entry.input.action]} · {entry.input.product||"Draft"} · {displayDate(entry.date)}</Link></li>)}</ul></details>}
-      <ComponentMovementForm key={draft?.id??"new"} request={draft?.id??randomUUID()} today={dateToday()} actor={owner.name}
+      <ComponentMovementForm canConfirm={canConfirmWorkspaceOperation(owner,"Components")} key={draft?.id??"new"} request={draft?.id??randomUUID()} today={dateToday()} actor={owner.name}
         products={products.map(({id,category,name,specifications})=>({id,category,name,specifications}))}
-        laptops={options} jobs={jobs} customerJobs={customerJobs} actions={Object.entries(componentActions)} locations={componentLocations}
+        laptops={options} jobs={jobs} customerJobs={customerJobs} actions={Object.entries(componentActions)} locations={allowedLocations}
         initial={draft?.input??(startingJob?{action:"add",job:startingJob.id,ownership:"customer",location:startingJob.location}:startingToken?{action:"add",token:startingToken.token,job:jobs.find((job)=>job.id===initialField("job"))?.id}:{product:part,
           action:Object.hasOwn(componentActions,initialField("movement"))?initialField("movement"):undefined,
-          location:componentLocations.includes(initialField("location"))?initialField("location"):undefined})}
-        defaultLocation={startingJob?.location||startingToken?.location||componentLocations.find((site)=>locationLabel(site)===owner.location||site===owner.location)||componentLocations[0]}/>
+          location:allowedLocations.includes(initialField("location"))?initialField("location"):undefined})}
+        defaultLocation={startingJob?.location||startingToken?.location||allowedLocations.find((site)=>locationLabel(site)===owner.location||site===owner.location)||allowedLocations[0]||""}/>
     </>}
     {view==="history"&&<section className="admin-card">
       {selectedProduct&&<div className="component-profile">
